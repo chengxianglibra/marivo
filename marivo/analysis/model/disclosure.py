@@ -73,6 +73,7 @@ class CallableInput:
     semantic_kinds: tuple[SemanticKind, ...] = ()
     related: tuple[str, ...] = ()
     discovery_family: str | None = None
+    unlisted: bool = False
     kind: Literal["callable"] = field(default="callable", init=False)
 
     @property
@@ -100,6 +101,7 @@ def operation(
     semantic_kinds: tuple[SemanticKind, ...] = (),
     related: tuple[str, ...] = (),
     discovery_family: str | None = None,
+    unlisted: bool = False,
 ) -> CallableInput:
     return CallableInput(
         target,
@@ -119,6 +121,7 @@ def operation(
         semantic_kinds,
         related,
         discovery_family,
+        unlisted,
     )
 
 

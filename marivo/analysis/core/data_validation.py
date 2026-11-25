@@ -46,7 +46,7 @@ def _stage_error(
         received=received,
         repair=repair,
         stage="stage_output",
-        help_target="analysis_frame.compute",
+        help_target="analysis_frame.persist",
     )
 
 

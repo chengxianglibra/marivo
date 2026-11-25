@@ -157,7 +157,7 @@ def _page_operations(descriptors: list[Descriptor]) -> None:
             ),
             output="FramePage",
             constraints=(
-                "Requires complete memory or stored data; compute/persist first. No execution, automatic persistence, Catalog or source reads.",
+                "Requires fixed data; persist first. No execution, automatic persistence, Catalog or source reads.",
                 "Calendar/interval coordinates export actual .start/.end; ordinary TimeFields export one value. axis_names renames prefixes only.",
                 "Complete keys and coordinates precede requested fields. Selection preserves row order and total_count. No attrs on page exports.",
                 "Stored reads check consumed file receipts, selected fields and required coordinates. They do not certify unread semantic data or business completeness.",
@@ -169,7 +169,7 @@ def _page_operations(descriptors: list[Descriptor]) -> None:
                 "AnalysisError: use the concrete expected/received facts and repair; invalid requests fail before payload reads.",
             ),
             example=ExampleInput(
-                "fixed = frame.compute()\nresult = fixed.read_page(limit=1000)",
+                "fixed = frame.persist()\nresult = fixed.read_page(limit=1000)",
                 ("frame",),
                 "result",
                 "FramePage",
@@ -198,7 +198,7 @@ def _page_operations(descriptors: list[Descriptor]) -> None:
             ),
             output="FramePeriodPage",
             constraints=(
-                "Requires complete memory or stored data; compute/persist first. No execution, automatic persistence, Catalog or source reads.",
+                "Requires fixed data; persist first. No execution, automatic persistence, Catalog or source reads.",
                 "Accepts current calendar/interval/paired axes and current calendar/interval comparisons; ordinary axes and comparisons reject.",
                 "Returns saved period definitions and consumed correspondences, not the current row domain. Join complete keys to read_page coordinates.",
                 "Named labels retain their scalar types; interval records do not infer unsaved civil bounds or current timezone rules.",
@@ -211,7 +211,7 @@ def _page_operations(descriptors: list[Descriptor]) -> None:
                 "AnalysisError: follow expected/received facts and choose a time target from this Frame. Invalid requests fail before payload reads.",
             ),
             example=ExampleInput(
-                "fixed = time_frame.compute()\naxis = next(axis for axis in fixed.axes if axis.role in ('calendar', 'interval', 'paired'))\nresult = fixed.read_periods(axis, limit=100)",
+                "fixed = time_frame.persist()\naxis = next(axis for axis in fixed.axes if axis.role in ('calendar', 'interval', 'paired'))\nresult = fixed.read_periods(axis, limit=100)",
                 ("time_frame",),
                 "result",
                 "FramePeriodPage",

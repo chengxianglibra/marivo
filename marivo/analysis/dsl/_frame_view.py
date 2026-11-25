@@ -367,7 +367,7 @@ def read_fixed_page(
         reject(
             "a complete memory or stored Frame",
             "expression",
-            "Call compute() or persist() and read the returned Frame.",
+            "Call persist() and read the returned Frame.",
             "frame.read_page",
             canonical_id="analysis_frame.read_page",
         )

@@ -63,7 +63,7 @@ type pages own method discovery.
 Task topics answer the current information gap; they are not a required call
 sequence. The analysis root starts with one minimal executable example from
 Session and Catalog discovery through an explicit time range and output Grain
-to compute/show. It assumes an authored project, requires selecting a Metric by
+to persist/show. It assumes an authored project, requires selecting a Metric by
 business meaning and uses an illustrative exact identity. It then offers inputs,
 operators, sessions, execution and results, with a direct get_or_create startup
 link. Inputs selects Catalog
@@ -78,6 +78,14 @@ meaning, with acquisition links next to that parameter. Links go directly to
 known producers or to a bounded choice page when alternatives matter. Native
 parameter targets own these edges; the renderer does not infer constructors
 from Python annotations. Type Help retains complete producer/consumer discovery.
+
+Help discloses `persist()` as the evaluation path. Navigation, type method
+lists, examples, guidance and error repairs route to `analysis.analysis_frame.persist`,
+`session.persisted_frame` and `read_page`; they do not list `AnalysisFrame.compute`
+or `AnalysisFrame.to_pandas`. Those exact pages remain resolvable by full target so
+every public method keeps its Help contract. `FramePage.to_pandas`,
+`DataFrameResult.to_pandas` and `read_dataframe` remain disclosed. The
+`analysis.quickstart` page shows persist once, reopen and derive.
 
 Exact callable pages use one short example with declared inputs. Examples may
 compose operations to show exact-input handles, lazy derivation from fixed data,

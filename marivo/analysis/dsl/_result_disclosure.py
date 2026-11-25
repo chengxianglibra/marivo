@@ -99,7 +99,7 @@ _FRAME_OPERATIONS = (
         "AnalysisFrame",
         "Reduce current-value rows; keep by axes and drop presence.",
         "selected = frame.where(frame['value'] > 0)\n"
-        "result = selected.reduce(selected['value'].sum()).compute()",
+        "result = selected.reduce(selected['value'].sum()).persist()",
         ("frame",),
         "operators",
     ),
@@ -120,7 +120,7 @@ _FRAME_OPERATIONS = (
         "Reduce each current-data partition and broadcast its statistic to the original rows as a same-input Column.",
         "statistic = frame['value'].sum()\n"
         "result = frame.over(statistic)\n"
-        "selected = frame.select({'value': frame['value'], 'total': result}).compute()\n"
+        "selected = frame.select({'value': frame['value'], 'total': result}).persist()\n"
         "selected.show()",
         ("frame",),
         "operators",
@@ -136,7 +136,7 @@ _FRAME_OPERATIONS = (
         ),
         "AnalysisFrame",
         "Correlate one numeric pair on current rows, returning coefficient and n_pairs together from one input evaluation.",
-        "result = frame.correlate(frame['value'], frame['other'], method='pearson').compute()",
+        "result = frame.correlate(frame['value'], frame['other'], method='pearson').persist()",
         ("frame",),
         "operators",
     ),
@@ -240,7 +240,7 @@ _FRAME_OPERATIONS = (
         ),
         "_Statistic",
         "Capture one coefficient statistic; finish with AnalysisFrame.reduce or AnalysisFrame.over. Use AnalysisFrame.correlate for the matching coefficient and pair count.",
-        "result = frame.reduce({'coefficient': frame['value'].corr(frame['other'], method='spearman'), 'n_pairs': frame['value'].pair_count(frame['other'])}).compute()",
+        "result = frame.reduce({'coefficient': frame['value'].corr(frame['other'], method='spearman'), 'n_pairs': frame['value'].pair_count(frame['other'])}).persist()",
         ("frame",),
         "inputs.frame",
     ),
@@ -255,7 +255,7 @@ _FRAME_OPERATIONS = (
         ),
         "_Statistic",
         "Capture an independent valid-pair count without ranking or computing a coefficient. AnalysisFrame.correlate already includes n_pairs.",
-        "result = frame.reduce({'n_pairs': frame['value'].pair_count(frame['other']), 'n_values': frame['value'].pair_count(frame['value'])}).compute()",
+        "result = frame.reduce({'n_pairs': frame['value'].pair_count(frame['other']), 'n_values': frame['value'].pair_count(frame['value'])}).persist()",
         ("frame",),
         "inputs.frame",
     ),
@@ -395,12 +395,12 @@ def _attribute_descriptors(descriptors: list[Descriptor]) -> None:
             output="AnalysisFrame",
             constraints=(
                 "Bind each target before reads for exact additive/rate-mix/linear or paired whole-Metric group-replacement Shapley. No method override. Level keeps shares. Define Metrics before observe. Columns lack source declarations. Division/rescale preserve typed order/units.",
-                "compute/persist keep local declarations. Independent reopen loses them. Parent keys/values fixed. Reads are independent. Games cache endpoints. observed_total is historical. MySQL/MariaDB use source collations. Align returned strings. Time attribution requires captured report endpoints.",
+                "The Frame returned by persist keeps local declarations in this process. Independent reopen loses them. Parent keys/values fixed. Reads are independent. Games cache endpoints. observed_total is historical. MySQL/MariaDB use source collations. Align returned strings. Time attribution requires captured report endpoints.",
                 "Qualified physical tables only. Integer/string/date32 keys; ClickHouse decoded Enum8/16 equality/filters; Distributed GLOBAL IN/JOIN retains View filters across shards. Query Enum sorting uses decoded strings; Attribute excludes FixedString. Trust semantic identity/cardinality/version grain and nullable keys; no NULL/uniqueness scan. Check coverage, overlap, distinct partition and frozen time. Rate/mix: nonnegative weights/group denominators, positive parent denominators; consistent components/original N/D. State games: domain proof for all coalitions; native-query games validate visited values. No rule fallback; one failed target rejects all.",
                 "Outputs retain diagnostics/presence. Rate/mix adds effect.within/mix/entry_exit and mixed linear adds effect.additive. Shapley contribution_std_error for state permutation SE excludes summary bias. Query observed marginal SE cannot isolate input changes. Relative uses abs(fresh baseline). Zero baseline errors give target/parent/value. Zero totals give NA shares. Filters retain domain/facts. Float64 facts preserve values without arithmetic recomputation.",
                 "Float SUM/AVG use summary reconstruction without a bias bound. State capture reads do not grow with permutations. Frequencies transfer O(N); coalitions <=min(2**n,2+permutations*(n-1)). Native queries grow with coalitions; no snapshot, materialization or drift audit. No row sampling/top-k/adaptive count; unchanged additive/level Float64 keeps max(1% of abs(total), numeric rounding budget).",
             ),
-            effects="Lazy capture. compute evaluates fixed keys; persist publishes results without declarations.",
+            effects="Lazy capture. persist evaluates fixed keys and publishes results without declarations.",
             failures=(
                 "AnalysisError: follow repairs; rebuild missing declarations or investigate with population_from/in_population and observe.",
             ),
@@ -412,7 +412,7 @@ def _attribute_descriptors(descriptors: list[Descriptor]) -> None:
             ),
             discovery_group="operators",
             related=(
-                "analysis_frame.compute",
+                "analysis_frame.persist",
                 "analysis_frame.method_facts",
                 "session.population_from",
             ),
@@ -509,7 +509,7 @@ def _frame_operator_descriptors(descriptors: list[Descriptor]) -> None:
                     if name == "over"
                     else "Equivalent to this Column divided by over(this Column.sum(), by=the complementary axes), with zero totals masked before division. Axis order normalizes to input order; empty along and zero-axis inputs reject. Numeric and legal Duration sum/divide types follow their existing kernels; boolean/string/date reject. NA propagates; zero totals give NA, including cancelling signed values. Ratios are not percentages and may lie outside [0,1]. Unit is '1' when known equal units cancel, otherwise None for unknown units. Filtering before share changes the denominator; filtering afterward preserves it. A top-level select captures explicit FrameShareContext; equivalent hand-written ratios do not. Current-value normalization does not certify source Metric additivity or contribution; it creates no method facts."
                     if name == "share"
-                    else "Example needs numeric frame['value']. Names use bound value slots/schema, never variables/dependencies. Reject duplicate/invalid names at capture; use distinct legal Mapping keys. Names/order stay fixed through compute/persist. Use exact-input statistics after derivation. Independent NA masks. Sum/mean retain expression units, not original Metric additivity or rollup."
+                    else "Example needs numeric frame['value']. Names use bound value slots/schema, never variables/dependencies. Reject duplicate/invalid names at capture; use distinct legal Mapping keys. Names/order stay fixed through persist. Use exact-input statistics after derivation. Independent NA masks. Sum/mean retain expression units, not original Metric additivity or rollup."
                     if name == "reduce"
                     else "Use a same-input score. Proven complete input keys omit duplicate scans, including n=0; unknown keys are checked before cropping. Required NULL, numeric and domain checks remain. Use explicit source_check to audit source declarations."
                     if name == "top"

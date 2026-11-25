@@ -259,9 +259,6 @@ SPECS: tuple[AuthoringCapability, ...] = (
         example="catalog.readiness([catalog.get('measure:sales.orders.amount')])",
         preconditions=("a current loaded SemanticCatalog",),
         public_entrypoint="catalog.readiness",
-        see_also=(
-            LiveHelpTarget(surface="analysis", canonical_id="analysis_frame.compute"),
-            LiveHelpTarget(surface="analysis", canonical_id="analysis_frame.persist"),
-        ),
+        see_also=(LiveHelpTarget(surface="analysis", canonical_id="analysis_frame.persist"),),
     ),
 )

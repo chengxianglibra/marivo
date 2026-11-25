@@ -724,7 +724,7 @@ def test_explicit_numeric_error_prevents_admission_and_publication(
     assert caught.value.stage == "numeric_value"
     assert caught.value.expected == "non-NA source values"
     assert caught.value.repair is not None
-    assert caught.value.repair.help_target.canonical_id == "analysis_frame.compute"
+    assert caught.value.repair.help_target.canonical_id == "analysis_frame.persist"
 
 
 def test_source_disconnect_failure_prevents_publication(

@@ -35,5 +35,5 @@ def admit_source_aggregate(prepared: ReductionInput, fields: Mapping[str, ir.Val
             repair=aggregate_repair_action(
                 prepared.provider, node.reducer, dtype, duration=duration
             ),
-            target="analysis_frame.compute",
+            target="analysis_frame.persist",
         )

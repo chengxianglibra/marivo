@@ -30,7 +30,7 @@ def provider() -> DisclosureProvider:
             "analysis_frame",
             AnalysisFrame,
             summary="Immutable coordinates, values and presence; expression, memory or stored backing.",
-            acquisition="Use session.observe/read/values/frame, then Frame operations. compute/persist fix results; persisted_frame(id) reopens saved data. No direct construction.",
+            acquisition="Use session.observe/read/values/frame, then Frame operations. persist evaluates once and saves results; persisted_frame(id) reopens saved data. No direct construction.",
             producers=(
                 "session.observe",
                 "analysis_frame.attribute",
@@ -45,10 +45,8 @@ def provider() -> DisclosureProvider:
                 "analysis_frame.reduce",
                 "analysis_frame.fix",
                 "analysis_frame.over",
-                "analysis_frame.compute",
                 "analysis_frame.persist",
                 "analysis_frame.show",
-                "analysis_frame.to_pandas",
                 "analysis_frame.method_facts",
                 "analysis_frame.lineage",
                 "analysis_frame.source_reads",
@@ -58,7 +56,7 @@ def provider() -> DisclosureProvider:
             ),
             constraints=(
                 "Ordinary operations consume current data. An instance may retain a source declaration for explicit attribute rereads; independent reopen has no declaration.",
-                "Pending construction does not read business data. compute returns a fixed Frame; to_pandas evaluates pending inputs and exports isolated data without caching or saving. Only persist publishes results.",
+                "Pending construction does not read business data. persist evaluates pending inputs once and publishes the result; read saved data with read_page or show.",
             ),
         ),
         value_type(

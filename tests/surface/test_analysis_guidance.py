@@ -41,7 +41,6 @@ def test_metric_intent_reaches_observation_without_restarting_discovery() -> Non
 def test_execution_help_links_retention_and_exact_recovery_without_new_owners() -> None:
     routes = {
         "analysis.execution": (
-            "analysis.analysis_frame.compute",
             "analysis.analysis_frame.persist",
             "analysis.session.persisted_frame",
         ),
@@ -166,11 +165,17 @@ def test_first_round_help_targets_are_reachable_and_bounded() -> None:
                 seen.add(target)
                 pending.append(target)
 
+    unlisted = {
+        d.canonical_id for d in REGISTRY.descriptors if isinstance(d, CallableInput) and d.unlisted
+    }
+    assert unlisted == {"analysis_frame.compute", "analysis_frame.to_pandas"}
+    # Help discloses persist as the evaluation path; exact pages remain resolvable by target.
+    assert not unlisted & seen
     first_round = {
         target
         for target in REGISTRY.canonical_ids()
         if target.startswith(("analysis_frame.", "frame_axis.", "population.", "column."))
-    }
+    } - unlisted
     assert first_round <= seen
     assert "session.members" in seen
     assert "analysis_frame.attribute" in seen and "frame_method_facts" in seen

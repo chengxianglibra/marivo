@@ -139,6 +139,6 @@ def test_unresolved_json_parameters_are_refused_before_source_open(
         )
         assert error.repair is not None and error.repair.action
         target = error.repair.help_target.display
-        assert target == "analysis.analysis_frame.compute"
+        assert target == "analysis.analysis_frame.persist"
         assert calls == [] and terminal_runs(session) == ()
         assert session._runtime.store.resources(session.id) == ()

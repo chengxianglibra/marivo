@@ -122,9 +122,9 @@ def _bind_query_entities(
                 else str(error)
                 if isinstance(error, ValueError)
                 else type(error).__name__,
-                repair=f"Check {path}'s URL, GET/POST parameters, datasource credentials and response paths, then retry compute(); no result was completed or published.",
+                repair=f"Check {path}'s URL, GET/POST parameters, datasource credentials and response paths, then retry persist(); no result was completed or published.",
                 stage="json_acquisition",
-                help_target="analysis_frame.compute",
+                help_target="analysis_frame.persist",
             ) from error
         entities[path] = bind_entity_output(
             registry, sidecar, path, owner, bound, contract.dependency_fingerprint
@@ -497,7 +497,7 @@ def qualify_source_inputs(graph: BoundGraph, state: CompiledSemanticState) -> tu
                     received=f"{path}: missing_parameters={missing!r}",
                     repair=f"Replace md.source_param(...) placeholders {missing!r} with concrete non-secret values in {path}'s md.json(query_params=..., body=...) definition; Analysis consumes complete source definitions. No request was sent.",
                     stage="execute_preparation",
-                    help_target="analysis_frame.compute",
+                    help_target="analysis_frame.persist",
                 )
             if query_policy(
                 datasource.backend_type
@@ -528,7 +528,7 @@ def qualify_source_inputs(graph: BoundGraph, state: CompiledSemanticState) -> tu
                 received=f"{type(physical).__name__}: existing_local_file={_local_file(physical.path)}, backend={datasource.backend_type}{facts}",
                 repair="Use an existing local file, a complete GET/POST HTTP JSON source on DuckDB, or a qualified table/Parquet source.",
                 stage="execute_preparation",
-                help_target="analysis_frame.compute",
+                help_target="analysis_frame.persist",
             )
     return entities
 

@@ -469,8 +469,8 @@ def evaluate_result(stage: LocalCompute, inputs: tuple[pd.DataFrame, ...]) -> pd
     reject(
         "a planned result kernel",
         type(operation).__name__,
-        "Compile an operation supported by AnalysisFrame.compute().",
-        "analysis_frame.compute",
+        "Compile an operation supported by AnalysisFrame.persist().",
+        "analysis_frame.persist",
     )
 
 

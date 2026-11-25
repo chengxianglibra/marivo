@@ -333,5 +333,5 @@ def _route_gap(expected: str, received: str, repair: str) -> NoReturn:
         expected=expected,
         received=received,
         repair=f"{repair} No result was completed or published.",
-        target="analysis_frame.compute",
+        target="analysis_frame.persist",
     )

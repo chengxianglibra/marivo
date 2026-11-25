@@ -438,7 +438,7 @@ TYPE_CONTRACTS: Mapping[type, TypeContractSpec] = MappingProxyType(
                 (),
                 methods=("show",),
                 notes=(
-                    "Bounded source-free definition facts; analysis computation belongs to AnalysisFrame.compute()/persist().",
+                    "Bounded source-free definition facts; analysis computation belongs to AnalysisFrame.persist().",
                 ),
             ),
             add(

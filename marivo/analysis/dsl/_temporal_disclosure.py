@@ -188,6 +188,10 @@ _TIME_OPERATIONS = (
 )
 
 
+def _unlisted(owner: type[object], name: str) -> bool:
+    return owner is AnalysisFrame and name in ("compute", "to_pandas")
+
+
 def add_time_descriptors(descriptors: list[Descriptor]) -> None:
     for value, target, producer, consumer in (
         (InstantAnchor, "InstantAnchor", "session.instant", "instant_anchor.show"),
@@ -258,7 +262,10 @@ def add_time_descriptors(descriptors: list[Descriptor]) -> None:
                     else "AnalysisError: follow the concrete expected/received facts and repair.",
                 ),
                 example=ExampleInput(code, requires, "result", output),
-                discovery_group=group,
+                # Help discloses persist as the evaluation path; these exact pages stay
+                # reachable by full target so every public method keeps its contract.
+                discovery_group=None if _unlisted(owner, name) else group,
+                unlisted=_unlisted(owner, name),
                 telemetry="long"
                 if owner is AnalysisFrame and name in ("compute", "persist", "to_pandas")
                 else "short"

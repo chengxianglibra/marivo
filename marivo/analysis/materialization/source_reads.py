@@ -282,9 +282,9 @@ def _submit_source_read(
         raise MaterializationError(
             expected="native Ibis pandas values compatible with the compiled expression types",
             received=f"{source.provider.name}: {type(error).__name__}: {error}",
-            repair="Inspect the native Ibis conversion error and result dtype. If a wider numeric carrier is intended, author .cast(ibis.dtype('decimal(38,0)')) in the Entity expression before reduction, or rescale inputs to the intended unit. Retry frame.compute(); Marivo does not widen or switch kernels automatically.",
+            repair="Inspect the native Ibis conversion error and result dtype. If a wider numeric carrier is intended, author .cast(ibis.dtype('decimal(38,0)')) in the Entity expression before reduction, or rescale inputs to the intended unit. Retry frame.persist(); Marivo does not widen or switch kernels automatically.",
             stage="source_conversion",
-            help_target="analysis_frame.compute",
+            help_target="analysis_frame.persist",
         ) from error
     except Exception as error:
         if isinstance(error, MarivoError):
@@ -292,9 +292,9 @@ def _submit_source_read(
         raise MaterializationError(
             expected="successful native source execution for the compiled expression",
             received=f"{source.provider.name}: {type(error).__name__}: {error}",
-            repair="Inspect the native backend failure and correct the input range or expression. If a wider carrier is intended, author .cast(ibis.dtype('decimal(38,0)')) in the Entity expression before reduction, or rescale inputs to the intended unit. Decimal transport supports precision <=38. Retry frame.compute(); source failures do not switch execution paths.",
+            repair="Inspect the native backend failure and correct the input range or expression. If a wider carrier is intended, author .cast(ibis.dtype('decimal(38,0)')) in the Entity expression before reduction, or rescale inputs to the intended unit. Decimal transport supports precision <=38. Retry frame.persist(); source failures do not switch execution paths.",
             stage="source_execution",
-            help_target="analysis_frame.compute",
+            help_target="analysis_frame.persist",
         ) from error
     return stage, lowered, frame
 

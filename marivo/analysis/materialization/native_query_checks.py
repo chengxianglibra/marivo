@@ -386,7 +386,7 @@ def finish_native_query(finish: NativeQueryFinish, frame: pd.DataFrame) -> pd.Da
                     received=received,
                     repair="Correct the source field type or stage layout; Marivo does not cast lossy values back.",
                     stage="stage_output",
-                    help_target="analysis_frame.compute",
+                    help_target="analysis_frame.persist",
                 )
         frame = frame.loc[frame[finish.frame_top.presence].astype("boolean").fillna(False)]
     if finish.order:

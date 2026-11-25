@@ -119,7 +119,7 @@ def _plan_source_reads(
             expected="at least one source contribution for an AnalysisFrame compute plan",
             received="source-free Metric outputs",
             repair="Bind a source-backed Metric with session.observe(...) before computing the AnalysisFrame.",
-            target="analysis_frame.compute",
+            target="analysis_frame.persist",
         )
     by_source = {schema.source_id: schema for schema in schemas}
 

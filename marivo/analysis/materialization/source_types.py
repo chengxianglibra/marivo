@@ -36,7 +36,7 @@ def _preparation_error(
         received=received,
         repair=repair,
         stage="execute_preparation",
-        help_target="analysis_frame.compute",
+        help_target="analysis_frame.persist",
     )
 
 

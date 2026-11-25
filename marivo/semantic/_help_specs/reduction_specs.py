@@ -45,7 +45,7 @@ def _reduction_inputs(
                 'daily_average = revenue.per(mv.grain("day")).mean()\n'
                 "folded = session.observe(\n"
                 '    {"daily_average": daily_average}, by=(scope.by(mv.grain("week")),)\n'
-                ").compute()",
+                ").persist()",
             ),
             "window": ("window", "WindowRule", "revenue.window(mv.all_history())"),
         }[method]

@@ -396,7 +396,7 @@ def _source_check_failure(
                 received=received,
                 repair="Include every observed output coordinate in by=Population, or explicitly filter contributions before choosing that output domain.",
                 stage="population_coverage",
-                help_target="analysis_frame.compute",
+                help_target="analysis_frame.persist",
             )
         if expected == "non-null complete identity keys":
             raise MaterializationError(
@@ -404,7 +404,7 @@ def _source_check_failure(
                 received=received,
                 repair="Supply every non-null primary-key component for each represented Entity identity.",
                 stage="population_identity",
-                help_target="analysis_frame.compute",
+                help_target="analysis_frame.persist",
             )
         if expected == "a non-null complete identity for every input tuple":
             raise MaterializationError(

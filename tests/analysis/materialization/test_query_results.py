@@ -107,7 +107,7 @@ def _assert_compute_repair(error: AnalysisError) -> None:
     assert error.expected and error.received and error.repair is not None
     assert error.repair.action
     target = error.repair.help_target
-    assert target.surface == "analysis" and target.canonical_id == "analysis_frame.compute"
+    assert target.surface == "analysis" and target.canonical_id == "analysis_frame.persist"
     public_help(f"{target.surface}.{target.canonical_id}")
 
 

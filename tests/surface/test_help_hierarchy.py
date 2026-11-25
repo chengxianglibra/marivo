@@ -277,7 +277,7 @@ def test_discovery_and_parameter_links_support_a_fresh_question(
         ("analysis.inputs.catalog", "semantic.semantic_catalog.get"),
         ("analysis.operators", "analysis.session.observe"),
         ("analysis.session.observe", "analysis.session.time_scope"),
-        ("analysis.session.observe", "analysis.analysis_frame.compute"),
+        ("analysis.session.observe", "analysis.analysis_frame.persist"),
         ("analysis.analysis_frame.reduce", "analysis.column.sum"),
         ("analysis.analysis_frame.compare", "analysis.baseline"),
     ):

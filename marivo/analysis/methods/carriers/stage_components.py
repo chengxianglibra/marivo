@@ -55,7 +55,7 @@ def _invalid(received: str) -> MaterializationError:
         received=received,
         repair="Retain the original complete contribution identities and fine coordinate mapping.",
         stage="query_components",
-        help_target="analysis_frame.compute",
+        help_target="analysis_frame.persist",
     )
 
 

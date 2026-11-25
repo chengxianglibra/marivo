@@ -331,7 +331,7 @@ def _prepare_attribute_input_frame(
                     received=root.stage_id,
                     repair="Retain each planned role and complete source use until input assembly.",
                     stage="attribute_inputs",
-                    help_target="analysis_frame.compute",
+                    help_target="analysis_frame.persist",
                 )
             projection = left_projection if read_binding.side == "left" else right_projection
             roles[read_binding.side].append(complete_attribute_parent_domain(root, projection))
@@ -423,5 +423,5 @@ def _validate_kernel_output(
             else "an input table",
             repair="Return a new frame from the registered kernel; inputs are shared stage data.",
             stage="local_compute",
-            help_target="analysis_frame.compute",
+            help_target="analysis_frame.persist",
         )

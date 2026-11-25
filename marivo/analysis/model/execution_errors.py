@@ -20,7 +20,7 @@ class MaterializationError(DatasetConstructionError):
         received: str,
         repair: str,
         stage: str = "materialization",
-        help_target: str = "analysis_frame.compute",
+        help_target: str = "analysis_frame.persist",
         attribute_context: AttributeFailureContext | None = None,
         received_limit: int = 320,
         repair_kind: RepairKind = "retry",

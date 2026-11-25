@@ -59,7 +59,8 @@ def test_description_round_trip_and_stored_idempotence(
     with pytest.raises(AnalysisError) as caught:
         saved.persist(description="different purpose")
     assert caught.value.repair is not None
-    assert "compute().persist" in caught.value.repair.action
+    assert "derive a new Frame and persist(description=" in caught.value.repair.action
+    assert "compute" not in caught.value.repair.action
     # A new publication describes its own commit, rather than inheriting a purpose.
     duplicate = saved.compute().persist()
     assert duplicate.description is None

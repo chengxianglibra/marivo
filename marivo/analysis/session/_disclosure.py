@@ -85,7 +85,7 @@ _SESSION_OPERATIONS: tuple[tuple[object, str, str, str, str], ...] = (
         "observe",
         "AnalysisFrame",
         "period = session.time_scope(start='2026-08-01', end='2026-09-01')\n"
-        "result = session.observe(revenue, where=period).compute()\n"
+        "result = session.observe(revenue, where=period).persist()\n"
         "result.show()",
         "Observe named Metrics overall, by time/classification, or both.",
     ),
@@ -94,7 +94,7 @@ _SESSION_OPERATIONS: tuple[tuple[object, str, str, str, str], ...] = (
         "read",
         "AnalysisFrame",
         "population = session.members(customer, where=region == 'east')\n"
-        "result = session.read(population, {'region': region}).compute()\n"
+        "result = session.read(population, {'region': region}).persist()\n"
         "result.show()",
         "Read named scalar values from one eligible identity role while preserving all Population keys. Existing coordinates can supply captured values. Missing matches yield NULL.",
     ),
@@ -300,7 +300,7 @@ def _session_operation_descriptors(descriptors: list[Descriptor]) -> None:
                 else ("session.persisted_frame", "runtime.PersistedFrameSummaryPage")
                 if name == "persisted_frames"
                 else (
-                    "analysis_frame.compute",
+                    "analysis_frame.persist",
                     "semantic.source_check",
                     "semantic.hour_prefix",
                 )

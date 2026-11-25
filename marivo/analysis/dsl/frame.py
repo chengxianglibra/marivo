@@ -812,7 +812,7 @@ class AnalysisFrame(FrameIdentity):
             reject(
                 "an evaluated memory or stored Frame",
                 "pending expression",
-                "Call compute() or persist() before reading method_facts.",
+                "Call persist() before reading method_facts.",
                 "frame.method_facts",
                 canonical_id="analysis_frame.method_facts",
             )
@@ -858,7 +858,7 @@ class AnalysisFrame(FrameIdentity):
                 reject(
                     "the immutable saved description or None",
                     repr(description),
-                    "Omit description to retain the commit; use compute().persist(description=...) "
+                    "Omit description to retain the commit; derive a new Frame and persist(description=...) "
                     "to publish a new commit with another description.",
                     "frame.persist.description",
                     canonical_id="analysis_frame.persist",
@@ -1006,7 +1006,7 @@ class AnalysisFrame(FrameIdentity):
             reject(
                 "a complete memory or stored Frame",
                 "expression",
-                "Call compute() or persist() and read the returned Frame.",
+                "Call persist() and read the returned Frame.",
                 "frame.read_periods",
                 canonical_id="analysis_frame.read_periods",
             )

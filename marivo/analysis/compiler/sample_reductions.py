@@ -88,7 +88,7 @@ class SampleReductionUnavailableError(AnalysisStageUnavailableError):
             expected="a qualified native relation preserving the complete sample contract",
             received=reason,
             repair="Retain the existing local sample reduction for this subtree.",
-            target="analysis_frame.compute",
+            target="analysis_frame.persist",
         )
 
 

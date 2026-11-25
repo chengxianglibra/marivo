@@ -144,7 +144,7 @@ class _SourceContexts(ExitStack):
                 received=type(error).__name__,
                 repair="Inspect the source cleanup failure; no result was returned or published.",
                 stage="frame_compute",
-                help_target="analysis_frame.compute",
+                help_target="analysis_frame.persist",
             ) from error
 
 
@@ -489,7 +489,7 @@ class _FrameEvaluation:
                 received=error.received,
                 repair=error.repair.action,
                 stage="numeric_value",
-                help_target="analysis_frame.compute",
+                help_target="analysis_frame.persist",
                 attribute_context=attribute_context
                 if isinstance(attribute_context, AttributeFailureContext)
                 else None,
@@ -500,9 +500,9 @@ class _FrameEvaluation:
             raise MaterializationError(
                 expected="successful execution of the checked Frame plan",
                 received="an unexpected execution failure before result completion",
-                repair="Inspect the source connection and input data, correct the execution failure, then retry frame.compute(); no Run was admitted.",
+                repair="Inspect the source connection and input data, correct the execution failure, then retry frame.persist(); no Run was admitted.",
                 stage="frame_compute",
-                help_target="analysis_frame.compute",
+                help_target="analysis_frame.persist",
             ) from error
 
 

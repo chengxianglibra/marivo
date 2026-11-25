@@ -44,7 +44,7 @@ _PAGES = (
             "classified = members.classify(by=(region,))\n"
             "selected = classified.where(region == 'east')\n"
             "east = selected.project(by=(mv.identity(customer),))\n"
-            "result = session.observe({'customers': east.count()}).compute()\n"
+            "result = session.observe({'customers': east.count()}).persist()\n"
             "result.show()",
             ("session", "customer", "region"),
             "result",
@@ -229,16 +229,15 @@ _PAGES = (
     ),
     NavigationInput(
         "execution",
-        "Fix values in memory or persist a result.",
+        "Persist a result once, then reopen or read it.",
         (),
         "decision_hub",
         guidance=(
-            "Choose retention before executing: compute fixes data in this Python process; retain the returned Frame for data operations. A one-shot answer needs no save. Derivations remain lazy; to_pandas evaluates them for isolated export without caching or saving.",
+            "Call persist to evaluate pending inputs once and save the result; derive further views from the returned Frame. Derivations remain lazy until they are persisted. Preview saved data with read_page.",
             "Only an explicit persist call saves a Frame. For cross-process reuse, retain its session_id and artifact_id, then resume the Session and reopen that Frame. Session recovery alone does not recover unsaved data. An existing saved Frame needs no new publication.",
         ),
         related=("session.persisted_frame",),
         route_summaries=(
-            ("analysis_frame.compute", "Obtain complete fixed memory data."),
             ("analysis_frame.persist", "Save a result for exact cross-process recovery."),
             ("session.persisted_frame", "Reopen an exact saved Frame using its retained IDs."),
         ),
@@ -260,7 +259,7 @@ _PAGES = (
             "analysis_frame.lineage",
         ),
         guidance=(
-            "schema exposes captured types, complete keys, result contexts, alignments, comparisons and decompositions without reads. Pending show reports captured facts without evaluation. Fixed show displays all rows using pandas formatting; read_page returns fixed projected data with complete keys, read_periods returns saved periods and endpoint correspondences. to_pandas evaluates pending inputs and exports isolated complete data without caching or saving. Saved source_reads retains original actual reads, not complete filters or the current derived domain; method_facts explains the original method and denominator. These facts establish neither freshness nor cause. Other objects expose show/render through their type Help.",
+            "schema exposes captured types, complete keys, result contexts, alignments, comparisons and decompositions without reads. Pending show reports captured facts without evaluation. Fixed show displays all rows using pandas formatting; read_page returns fixed projected data with complete keys, read_periods returns saved periods and endpoint correspondences. Saved source_reads retains original actual reads, not complete filters or the current derived domain; method_facts explains the original method and denominator. These facts establish neither freshness nor cause. Other objects expose show/render through their type Help.",
         ),
         discovery_group="results",
         route_summaries=(
@@ -277,10 +276,6 @@ _PAGES = (
             ("analysis_frame.lineage", "Inspect captured semantic origins without data reads."),
             ("analysis_frame.read_page", "Read a projected page of fixed data and complete keys."),
             ("analysis_frame.read_periods", "Read saved periods or consumed time correspondences."),
-            (
-                "analysis_frame.to_pandas",
-                "Evaluate if pending and export an isolated complete DataFrame.",
-            ),
         ),
     ),
     NavigationInput(
@@ -453,7 +448,7 @@ def navigation(providers: tuple[DisclosureProvider, ...]) -> tuple[NavigationInp
                 "period = session.time_scope(start='2026-08-01', end='2026-09-01')\n"
                 "result = session.observe(\n"
                 "    revenue, by=(period.by(mv.grain('day')),),\n"
-                ").compute()\n"
+                ").persist()\n"
                 "result.show()",
                 (),
                 "result",
@@ -465,7 +460,7 @@ def navigation(providers: tuple[DisclosureProvider, ...]) -> tuple[NavigationInp
                 ("inputs", "Find or compose inputs."),
                 ("operators", "Choose an operation."),
                 ("sessions", "Create or recover context."),
-                ("execution", "Compute or persist."),
+                ("execution", "Persist and reopen results."),
                 ("results", "Inspect or serve data."),
                 ("session.get_or_create", "Create or reuse a Session."),
             ),

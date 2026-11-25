@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import re
+
 import pytest
 
 import marivo.analysis as mv
 from marivo._help.render import render_help_text
+from marivo.analysis._help_specs.manifest import REGISTRY as ANALYSIS
+from marivo.semantic._help_specs.manifest import REGISTRY as SEMANTIC
 from tests.shared_fixtures import DslCaseFactory
 
 
@@ -57,3 +61,26 @@ def test_semantic_quickstart_finds_inspects_and_checks_readiness(
     exec(compile(code, "<semantic-quickstart>", "exec"), namespace)
     output = capsys.readouterr().out
     assert "metric:sales.revenue" in output
+
+
+def test_help_discloses_persist_instead_of_compute_or_pending_export() -> None:
+    hidden = {"analysis.analysis_frame.compute", "analysis.analysis_frame.to_pandas"}
+    pattern = re.compile(
+        r"\bcompute\(|\bcompute\b|analysis_frame\.to_pandas|frame\.to_pandas\(|"
+        r"fixed\.to_pandas\(|result\.to_pandas\(\)\nvalues"
+    )
+    pages = [
+        ("analysis" + ("." + d.canonical_id if d.canonical_id else ""))
+        for d in ANALYSIS.descriptors
+    ] + ["semantic." + d.canonical_id for d in SEMANTIC.descriptors]
+    for target in pages:
+        if target in hidden:
+            continue
+        text = render_help_text(target)[0]
+        assert pattern.search(text) is None, target
+    # Exact pages stay resolvable so every public method keeps its Help contract.
+    for target in hidden:
+        assert render_help_text(target)[0].startswith(f"Target: {target}\n")
+    # Pages and repairs that previously linked compute now route to persist.
+    observe = render_help_text("analysis.session.observe")[0]
+    assert "marivo.help('analysis.analysis_frame.persist')" in observe

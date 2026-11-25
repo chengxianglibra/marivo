@@ -501,7 +501,7 @@ OBJECT_CONTRACTS: tuple[SemanticObjectContract, ...] = (
             "measure",
         ),
         checks=("readiness",),
-        check_guidance="Readiness accepts this Metric entry and checks its physical dependencies. It does not return the Metric as an analysis_ready_input. AnalysisFrame.compute()/persist() qualifies the selected computation.",
+        check_guidance="Readiness accepts this Metric entry and checks its physical dependencies. It does not return the Metric as an analysis_ready_input. AnalysisFrame.persist() qualifies the selected computation.",
     ),
     _object_contract(
         SemanticKind.RELATIONSHIP,

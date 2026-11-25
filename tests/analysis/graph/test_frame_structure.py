@@ -397,7 +397,7 @@ def test_complete_identity_requires_nonnullable_components_and_nonnull_rows(
         "Correct the source field type or stage layout; Marivo does not cast lossy values back."
     )
     assert caught.value.repair.help_target.surface == "analysis"
-    assert caught.value.repair.help_target.canonical_id == "analysis_frame.compute"
+    assert caught.value.repair.help_target.canonical_id == "analysis_frame.persist"
     pending = tuple(PendingDataColumn(c.slot_id, c.name, "string", False) for c in columns)
     PendingDataAxis(
         "axis.0", "customer", "identity", tuple(replace(c, nullable=None) for c in pending)

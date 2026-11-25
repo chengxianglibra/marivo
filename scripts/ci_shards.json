@@ -246,6 +246,7 @@
       "tests/surface/test_fuzzy.py",
       "tests/surface/test_help_attributes.py",
       "tests/surface/test_help_hierarchy.py",
+      "tests/surface/test_quickstart_help.py",
       "tests/surface/test_live_reflect.py",
       "tests/surface/test_live_relocation.py",
       "tests/surface/test_period_alignment_guidance.py",

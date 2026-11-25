@@ -1250,7 +1250,7 @@ def test_storage_error_help_targets_resolve(capsys: pytest.CaptureFixture[str]) 
         _generation_error(11),
     )
     expected = (
-        "analysis_frame.compute",
+        "analysis_frame.persist",
         "analysis_frame.persist",
         "session.persisted_frame",
         "session.resume",

@@ -107,7 +107,7 @@ def test_normalization_rejects_layout_and_lossy_values(
         "Correct the source field type or stage layout; Marivo does not cast lossy values back."
     )
     assert caught.value.repair.help_target.surface == "analysis"
-    assert caught.value.repair.help_target.canonical_id == "analysis_frame.compute"
+    assert caught.value.repair.help_target.canonical_id == "analysis_frame.persist"
 
 
 def test_stage_output_is_built_only_through_normalization() -> None:

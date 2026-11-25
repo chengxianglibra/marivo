@@ -198,7 +198,7 @@ class Session:
 
         Constraints:
             Source identities include only existing rows. Literal requested
-            identities use mv.coordinates(by=(mv.identity(entity),), keys=...); compute keys with session.frame(population).
+            identities use mv.coordinates(by=(mv.identity(entity),), keys=...); obtain keys with session.frame(population).
         """
 
         if not isinstance(entity, Entity):

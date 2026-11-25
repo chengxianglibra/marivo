@@ -367,7 +367,7 @@ def _frame_read_boundary() -> Iterator[None]:
             received=f"{type(error).__name__}: {error}",
             repair="Preserve the original data files and exact receipts; reads cannot return partial data.",
             stage="frame.read",
-            help_target="analysis_frame.compute",
+            help_target="analysis_frame.persist",
         ) from error
 
 

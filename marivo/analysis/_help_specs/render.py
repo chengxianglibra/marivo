@@ -223,7 +223,8 @@ def _type_lines(
         lines.append("Methods (exact targets):")
         for name in binding.methods:
             method = registry.by_callable(getattr(binding.implementation, name))
-            lines.append(f"  analysis.{method.canonical_id}: {method.summary}")
+            if not (isinstance(method, CallableInput) and method.unlisted):
+                lines.append(f"  analysis.{method.canonical_id}: {method.summary}")
         operators = tuple(
             member
             for member in registry.descriptors

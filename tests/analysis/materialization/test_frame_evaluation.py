@@ -406,7 +406,7 @@ def test_source_numeric_failure_has_analysis_owner_and_closes_without_run(
     assert error.expected == cause.expected and error.received == cause.received
     assert error.repair is not None and cause.repair is not None
     assert error.repair.action == cause.repair.action
-    assert error.repair.help_target.canonical_id == "analysis_frame.compute"
+    assert error.repair.help_target.canonical_id == "analysis_frame.persist"
     assert error.received is not None
     assert "source=sales.facts" in error.received
     assert closed
