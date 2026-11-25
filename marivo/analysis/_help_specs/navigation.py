@@ -310,9 +310,64 @@ _PAGES = (
             "By default serve verifies the pinned Granite model and tokenizer and downloads missing or invalid files before listener readiness. Set MARIVO_VECTOR_MODEL_CACHE_DIR to override the shared model cache. Startup fails if model preparation fails or runtime dependencies are missing.",
             "For offline provisioning use --experimental-granite-model PATH with a local .onnx or .ort model and sibling tokenizer.json. Use --experimental-granite-cache-dir to reuse matching vectors across restarts. /v2/info reports asynchronous index readiness in catalog.search.",
             "Use canonical kind:path IDs. Append /{id} for detail, /{id}/related?relation=dependencies or dependents for links, and /{id}/datasource-properties for approved settings and declared credential references (env_refs).",
+            'POST /v2/semantic/objects/batch with {"ids": [...]} reads up to 16 details in order, reporting absent IDs per item within 1 MiB. GET /v2/help?target=...&target=... returns up to 12 live Help pages with linked targets or candidates.',
             "POST /v2/semantic/reload with an empty body loads the Catalog and re-encodes only new or changed search text by canonical object ID. A failure preserves the old snapshot. Active loads return catalog_load_in_progress. Saved results remain fixed. The host owns credentials, user permissions and report publication.",
         ),
         discovery_group="results.service",
+    ),
+    NavigationInput(
+        "quickstart",
+        "Observe, compare and persist once, then reopen and derive views from the saved result.",
+        (),
+        "quickstart",
+        guidance=(
+            "Persist before display: the source read happens once, in persist. Retain saved.ref.to_dict() for publication or another process.",
+            "Each bash or Python run is a new process. Reopen with session.persisted_frame(artifact_id); do not rebuild observe.",
+            "Derive Top-N, filters and coarser grains from the saved Frame and persist small views; tables and charts share one saved result.",
+            "Preview with read_page(limit=...); show() on a saved Frame reads every row. Reduce a saved result instead of querying again.",
+        ),
+        related=(
+            "session.get_or_create",
+            "analysis_frame.compare",
+            "analysis_frame.persist",
+            "session.persisted_frame",
+            "analysis_frame.top",
+            "analysis_frame.read_page",
+        ),
+        example=ExampleInput(
+            "import marivo.analysis as mv\n"
+            "\n"
+            "session = mv.session.get_or_create('card_review', timezone='UTC')\n"
+            "catalog = session.catalog\n"
+            "# Replace with the selected IDs.\n"
+            "revenue = catalog.get('metric:sales.revenue')\n"
+            "region = catalog.get('dimension:sales.customer.region')\n"
+            "month = mv.grain('month')\n"
+            "current = session.time_scope(start='2026-08-01', end='2026-09-01')\n"
+            "prior = session.time_scope(start='2026-07-01', end='2026-08-01')\n"
+            "cur = session.observe(revenue, by=(current.by(month), region))\n"
+            "prev = session.observe(revenue, by=(prior.by(month), region))\n"
+            "compared = cur.compare({'prior': mv.baseline(prev, match=mv.ordinal())})\n"
+            "saved = compared.persist(description='Monthly revenue by region vs prior')\n"
+            "print(saved.ref.to_dict())\n"
+            "\n"
+            "reopened = session.persisted_frame(saved.artifact_id)\n"
+            "change = reopened['prior.absolute.revenue']\n"
+            "worst = reopened.top(3, by=change, descending=False)\n"
+            "worst = worst.persist(description='Largest revenue declines')\n"
+            "worst.read_page(limit=20).show()",
+            (),
+            "worst",
+            "Saved comparison and its three largest declines.",
+        ),
+        route_summaries=(
+            ("session.get_or_create", "Create or reuse the task Session."),
+            ("analysis_frame.compare", "Pair current and baseline Frames."),
+            ("analysis_frame.persist", "Read sources once and save the result."),
+            ("session.persisted_frame", "Reopen a saved result in another process."),
+            ("analysis_frame.top", "Rank the complete saved result."),
+            ("analysis_frame.read_page", "Preview a bounded page."),
+        ),
     ),
     NavigationInput(
         "sessions",
@@ -404,8 +459,9 @@ def navigation(providers: tuple[DisclosureProvider, ...]) -> tuple[NavigationInp
                 "result",
                 "Daily revenue.",
             ),
-            related=("session.get_or_create",),
+            related=("quickstart", "session.get_or_create"),
             route_summaries=(
+                ("quickstart", "Observe, persist once, reopen and derive."),
                 ("inputs", "Find or compose inputs."),
                 ("operators", "Choose an operation."),
                 ("sessions", "Create or recover context."),

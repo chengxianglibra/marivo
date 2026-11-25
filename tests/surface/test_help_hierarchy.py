@@ -49,6 +49,7 @@ def test_global_roots_offer_only_the_owning_task_choices() -> None:
         "analysis.sessions",
         "analysis.execution",
         "analysis.results",
+        "analysis.quickstart",
         "analysis.session.get_or_create",
     )
 

@@ -21,6 +21,7 @@ SemanticHelpRenderClass = Literal[
     "root",
     "decision_hub",
     "navigation",
+    "quickstart",
     "exact_contract",
     "current_briefing",
 ]
@@ -54,6 +55,7 @@ SEMANTIC_HELP_RENDER_BUDGETS: Mapping[
         "root": SemanticHelpRenderBudget(32, 3_000, 10, 0),
         "decision_hub": SemanticHelpRenderBudget(40, 4_000, 8, 0),
         "navigation": SemanticHelpRenderBudget(64, 6_000, 24, 0),
+        "quickstart": SemanticHelpRenderBudget(64, 6_000, 8, 1),
         "exact_contract": SemanticHelpRenderBudget(72, 7_000, 12, 1),
         "current_briefing": SemanticHelpRenderBudget(64, 6_000, 6, 1),
     }
@@ -102,6 +104,8 @@ class SemanticNavigationTopic:
     summary: str
     members: tuple[SemanticNavigationRoute | SemanticObjectIndexEntry, ...]
     member_heading: str = "Choose by need"
+    guidance: tuple[str, ...] = ()
+    example: str | None = None
     public_entrypoint: None = field(default=None, init=False)
     callable_path: None = field(default=None, init=False)
 
@@ -344,4 +348,6 @@ class SemanticManifest(SurfaceRegistry[SemanticHelpDescriptor]):
             "source_check",
         }:
             return "exact_contract"
+        if isinstance(descriptor, SemanticNavigationTopic) and descriptor.example is not None:
+            return "quickstart"
         return "navigation"

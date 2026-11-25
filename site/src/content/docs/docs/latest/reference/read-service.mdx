@@ -148,6 +148,8 @@ Origins receive CORS headers on errors too. Server-to-server requests need no Or
 | `GET /v2/semantic/objects/{id}` | Captured semantic definition and safe provenance |
 | `GET /v2/semantic/objects/{id}/related` | Dependencies or dependents; required relation parameter |
 | `GET /v2/semantic/objects/{id}/datasource-properties` | Approved datasource configuration from the current Catalog snapshot |
+| `POST /v2/semantic/objects/batch` | Up to 16 current semantic definitions in request order, with per-item `not_found`; 1 MiB response limit |
+| `GET /v2/help` | Up to 12 live Help pages for repeated `target` parameters, with linked targets or candidates |
 | `POST /v2/semantic/reload` | Atomically reload current models; empty body |
 | `GET /v2/sessions` | Saved Sessions, newest updated first |
 | `GET /v2/sessions/{session_id}/frames` | Committed Frames, newest committed first |
@@ -268,6 +270,23 @@ may continue using the old snapshot during reload. Successful reload invalidates
 old Catalog cursors. Loads continue after a client disconnect until the load
 deadline; shutdown cancels an active worker. Response size and time limits also
 bound Catalog loading. Reload never changes saved Frames or DataFrames.
+
+### Batch details and Help
+
+`POST /v2/semantic/objects/batch` accepts `{"ids": [...]}` with 1 through 16
+distinct canonical IDs. Items keep request order. A found item carries the same
+object as `GET /v2/semantic/objects/{id}`; an absent ID returns
+`{"id", "status": "not_found", "repair"}` without failing the other items.
+The response is limited to 1 MiB, or to `--max-response-mib` when it is smaller.
+A larger response returns `413 response_too_large`; request fewer IDs or read
+large objects individually.
+
+`GET /v2/help?target=analysis.quickstart&target=semantic.quickstart` renders up
+to 12 complete canonical targets in request order, including repeats. A found
+item returns the same page as `marivo.help(target)` with its canonical target,
+kind and the exact Help targets it links. An unregistered or ambiguous target
+returns its status, message and registered candidates. Help does not execute
+examples, create Sessions or read sources.
 
 ## Ownership, retention and failures
 

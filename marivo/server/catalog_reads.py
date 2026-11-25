@@ -133,6 +133,22 @@ class CatalogSnapshot:
             raise not_found()
         return entry["detail"]
 
+    def batch(self, identities: tuple[str, ...]) -> JsonObject:
+        items: list[JsonValue] = []
+        for identity in identities:
+            entry = self.entries.get(identity)
+            if entry is None:
+                items.append(
+                    {
+                        "id": identity,
+                        "status": "not_found",
+                        "repair": not_found().repair,
+                    }
+                )
+            else:
+                items.append({"id": identity, "status": "found", "object": entry["detail"]})
+        return {"items": items}
+
     def datasource_properties(self, identity: str) -> JsonObject:
         entry = self.entries.get(identity)
         if entry is None or (properties := entry.get("datasource_properties")) is None:

@@ -219,7 +219,12 @@ class NavigationInput:
     summary: str
     members: tuple[str, ...]
     render_class: Literal[
-        "root", "decision_hub", "navigation", "population_workflow", "service_reference"
+        "root",
+        "decision_hub",
+        "navigation",
+        "population_workflow",
+        "service_reference",
+        "quickstart",
     ] = "navigation"
     guidance: tuple[str, ...] = ()
     related: tuple[str, ...] = ()

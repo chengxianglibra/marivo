@@ -181,6 +181,10 @@ def _render_navigation_topic(
             )
         )
 
+    lines.extend(f"  {line}" for line in descriptor.guidance)
+    if descriptor.example is not None:
+        lines.extend(("", "  Example:"))
+        lines.extend(f"    {line}" if line else "" for line in descriptor.example.splitlines())
     lines.extend(("", f"  {descriptor.member_heading}:"))
     for member in descriptor.members:
         summary = f": {member.summary} ->" if member.summary is not None else ":"
@@ -439,6 +443,7 @@ def render_descriptor(descriptor: SemanticHelpDescriptor) -> str:
         examples = int(descriptor.minimal_example is not None)
     elif isinstance(descriptor, SemanticNavigationTopic):
         rendered = _render_navigation_topic(descriptor, render_class=render_class)
+        examples = int(descriptor.example is not None)
     elif isinstance(descriptor, SemanticBuilderTopic):
         rendered = _render_builder_topic(descriptor)
     elif isinstance(descriptor, SemanticCheckTopic):

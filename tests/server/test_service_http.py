@@ -220,6 +220,8 @@ def test_complete_reports_restart_and_budget(tmp_path: Path) -> None:
         assert set(spec["paths"]) == {
             "/v2/info",
             "/v2/openapi.json",
+            "/v2/help",
+            "/v2/semantic/objects/batch",
             "/v2/sessions",
             "/v2/sessions/{session_id}/frames",
             "/v2/stores/{store_id}/sessions/{session_id}/frames/{artifact_id}",
@@ -1330,3 +1332,119 @@ def test_old_reference_against_replacement_store_reports_identity_conflict(tmp_p
     assert ids["session_id"] != other["session_id"]
     with server(replacement) as request:
         _error(request(_path(ids)), 409, "invalid_result_reference")
+
+
+def test_batch_details_match_single_reads_and_report_missing_items(tmp_path: Path) -> None:
+    _models(tmp_path, "before")
+    with server(tmp_path) as request:
+        spec = _ok(request("/v2/openapi.json"))
+        ids = [
+            "metric:sales.total",
+            "metric:sales.missing",
+            "measure:sales.events.amount",
+        ]
+        batch_path = "/v2/semantic/objects/batch"
+        json_headers = {"Content-Type": "application/json"}
+        batch = _ok(
+            request(
+                batch_path,
+                method="POST",
+                headers=json_headers,
+                body=json.dumps({"ids": ids}).encode(),
+            )
+        )
+        _schema(spec, "ObjectBatch", batch)
+        assert [item["id"] for item in batch["items"]] == ids
+        assert [item["status"] for item in batch["items"]] == ["found", "not_found", "found"]
+        for item in batch["items"]:
+            if item["status"] == "found":
+                single = _ok(request("/v2/semantic/objects/" + item["id"].replace(":", "%3A")))
+                assert item["object"] == single
+            else:
+                assert item["repair"]
+        for body in (
+            b"",
+            b"[]",
+            b'{"ids": []}',
+            b'{"ids": ["metric:sales.total", "metric:sales.total"]}',
+            b'{"ids": ["not-an-id"]}',
+            b'{"ids": ["metric:sales.total"], "extra": 1}',
+            json.dumps({"ids": [f"metric:sales.m{index}" for index in range(17)]}).encode(),
+        ):
+            _error(
+                request(batch_path, method="POST", headers=json_headers, body=body),
+                400,
+                "invalid_parameter",
+            )
+        _error(request(batch_path), 400, "invalid_parameter")
+        _error(
+            request(
+                batch_path, method="POST", body=b'{"ids": ["metric:sales.total"]}', bearer=None
+            ),
+            401,
+            "unauthorized",
+        )
+
+
+def test_batch_details_keep_the_one_mib_response_budget(tmp_path: Path) -> None:
+    _models(tmp_path, "x" * (300 * 1024))
+    with server(tmp_path) as request:
+        single = json.dumps({"ids": ["measure:sales.events.amount"]}).encode()
+        _ok(request("/v2/semantic/objects/batch", method="POST", body=single))
+        several = json.dumps(
+            {
+                "ids": [
+                    "measure:sales.events.amount",
+                    "metric:sales.total",
+                    "metric:sales.all_amount",
+                ]
+            }
+        ).encode()
+        error = _error(
+            request("/v2/semantic/objects/batch", method="POST", body=several),
+            413,
+            "response_too_large",
+        )
+        assert error["location"] == "objects_batch"
+        assert "fewer IDs" in error["repair"]
+        # The default 128 MiB service budget still serves the same objects one by one.
+        _ok(request("/v2/semantic/objects/metric%3Asales.total"))
+
+
+def test_http_help_returns_ordered_pages_routes_and_candidates(tmp_path: Path) -> None:
+    _models(tmp_path, "before")
+    with server(tmp_path) as request:
+        spec = _ok(request("/v2/openapi.json"))
+        query = urlencode(
+            [
+                ("target", "analysis.quickstart"),
+                ("target", "semantic.quickstart"),
+                ("target", "semantic.nope"),
+                ("target", "analysis.quickstart"),
+            ]
+        )
+        pages = _ok(request("/v2/help?" + query))
+        _schema(spec, "HelpBatch", pages)
+        items = pages["items"]
+        assert [item["target"] for item in items] == [
+            "analysis.quickstart",
+            "semantic.quickstart",
+            "semantic.nope",
+            "analysis.quickstart",
+        ]
+        assert [item["status"] for item in items] == ["found", "found", "unknown", "found"]
+        first = items[0]
+        assert first["canonical_target"] == "analysis.quickstart" and first["kind"] == "topic"
+        assert "analysis.analysis_frame.persist" in first["routes"]
+        assert ".persist(" in first["text"] and ".compute()" not in first["text"]
+        assert items[2]["candidates"] and items[2]["message"]
+        assert items[3] == first
+        for suffix in (
+            "",
+            "?target=",
+            "?target=Analysis",
+            "?other=analysis",
+            "?" + urlencode([("target", "analysis")] * 13),
+        ):
+            _error(request("/v2/help" + suffix), 400, "invalid_parameter")
+        _error(request("/v2/help?target=analysis", method="POST"), 405, "method_not_allowed")

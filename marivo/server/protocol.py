@@ -60,6 +60,10 @@ from marivo.server.wire import API_VERSION, STATUS, JsonObject, JsonValue
 KINDS = tuple(kind.value for kind in SemanticKind)
 MAX_SEARCH_QUERY_LENGTH = 512
 DEFAULT_SEARCH_MIN_SIMILARITY = 0.6
+MAX_BATCH_OBJECTS = 16
+MAX_BATCH_MIB = 1
+MAX_HELP_TARGETS = 12
+MAX_HELP_TARGET_LENGTH = 256
 
 
 @dataclass(frozen=True)
@@ -71,6 +75,7 @@ class Route:
     query: tuple[str, ...] = ()
     method: Literal["GET", "POST"] = "GET"
     description: str = ""
+    body: str | None = None
 
     def match(self, path: str) -> dict[str, str] | None:
         pattern = re.sub(r"\{(\w+)\}", r"(?P<\1>[^/]+)", self.path)
@@ -97,6 +102,20 @@ ROUTES = (
             "Continue with the same query, similarity threshold, filters and limit until "
             "next_cursor is null."
         ),
+    ),
+    Route(
+        "objects_batch",
+        "/v2/semantic/objects/batch",
+        "ObjectBatch",
+        "Read several current semantic definitions",
+        method="POST",
+        description=(
+            f"Send up to {MAX_BATCH_OBJECTS} canonical kind:path IDs. Items keep request order; each "
+            "found item has the same object as GET /v2/semantic/objects/{id}, and an absent ID "
+            f"reports not_found without failing the batch. The response is limited to {MAX_BATCH_MIB} "
+            "MiB; request fewer IDs when it returns response_too_large."
+        ),
+        body="ObjectBatchRequest",
     ),
     Route(
         "object",
@@ -127,6 +146,20 @@ ROUTES = (
             "Send an empty body to load the Catalog and update vectors for new or changed search "
             "text. An active load returns 409 catalog_load_in_progress. The service owns the load, "
             "which continues after a client disconnect until its deadline. Saved results remain fixed."
+        ),
+    ),
+    Route(
+        "help",
+        "/v2/help",
+        "HelpBatch",
+        "Read live Help for canonical targets",
+        ("target",),
+        description=(
+            f"Repeat target for up to {MAX_HELP_TARGETS} complete canonical Help targets, read in "
+            "request order. Each item returns the same page as marivo.help(target), plus the exact "
+            "Help targets it links. An unregistered target reports its "
+            "registered candidates without failing other targets. Help does not execute examples, "
+            "create Sessions or read sources."
         ),
     ),
     Route("sessions", "/v2/sessions", "SessionDirectory", "List saved Sessions", _PAGE),
@@ -480,6 +513,23 @@ def _catalog_schemas() -> dict[str, JsonObject]:
             )
         ),
         "ObjectDirectory": _directory("SemanticSummary", kinds=arr(STRING), domains=arr(STRING)),
+        "ObjectBatchRequest": record(
+            ids={
+                "type": "array",
+                "items": STRING,
+                "minItems": 1,
+                "maxItems": MAX_BATCH_OBJECTS,
+                "description": "Canonical kind:path identities in the desired order.",
+            }
+        ),
+        "ObjectBatch": record(
+            items=arr(
+                either(
+                    record(id=STRING, status=literal("found"), object=ref("SemanticObject")),
+                    record(id=STRING, status=literal("not_found"), repair=STRING),
+                )
+            )
+        ),
         "RelatedDirectory": _directory("SemanticSummary", outside_scope=arr(STRING)),
         "DatasourceProperties": record(
             backend_type=STRING,
@@ -535,6 +585,26 @@ def _schemas() -> dict[str, JsonObject]:
             ),
         ),
         "Reload": record(loaded_at=DATETIME, object_count=INT),
+        "HelpBatch": record(
+            items=arr(
+                either(
+                    record(
+                        target=STRING,
+                        status=literal("found"),
+                        canonical_target=STRING,
+                        kind=STRING,
+                        text=STRING,
+                        routes=arr(STRING),
+                    ),
+                    record(
+                        target=STRING,
+                        status={"enum": ["unknown", "ambiguous", "unavailable"]},
+                        message=STRING,
+                        candidates=arr(STRING),
+                    ),
+                )
+            )
+        ),
         "SessionSummary": record(session_id=STRING, **session_fields),
         "SessionDirectory": _directory("SessionSummary"),
         "FrameDirectory": _directory("FrameSummary"),
@@ -578,6 +648,18 @@ QUERY_SCHEMAS: dict[str, JsonObject] = {
     "kind": {"enum": list(KINDS)},
     "domain": {"type": "string", "minLength": 1},
     "relation": {"enum": ["dependencies", "dependents"]},
+    "target": {
+        "type": "array",
+        "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": MAX_HELP_TARGET_LENGTH,
+            "pattern": r"^[a-z_][a-z0-9_.]*$",
+        },
+        "minItems": 1,
+        "maxItems": MAX_HELP_TARGETS,
+        "description": "Complete canonical Help target; repeat the parameter for several targets.",
+    },
 }
 
 
@@ -593,7 +675,7 @@ def openapi() -> JsonObject:
             {
                 "name": name,
                 "in": "query",
-                "required": name == "relation",
+                "required": name in ("relation", "target"),
                 "schema": QUERY_SCHEMAS[name],
             }
             for name in route.query
@@ -619,6 +701,16 @@ def openapi() -> JsonObject:
                 "summary": route.summary,
                 **({"description": route.description} if route.description else {}),
                 "parameters": params,
+                **(
+                    {
+                        "requestBody": {
+                            "required": True,
+                            "content": {"application/json": {"schema": ref(route.body)}},
+                        }
+                    }
+                    if route.body is not None
+                    else {}
+                ),
                 "responses": responses,
             }
         }

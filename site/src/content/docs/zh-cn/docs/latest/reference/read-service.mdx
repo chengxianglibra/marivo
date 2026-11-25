@@ -124,6 +124,8 @@ marivo serve --project-root /srv/sales-project --host 0.0.0.0 --port 8765 \
 | `GET /v2/semantic/objects/{id}` | 捕获的语义定义和安全声明位置 |
 | `GET /v2/semantic/objects/{id}/related` | 依赖或反向依赖，必填 relation 参数 |
 | `GET /v2/semantic/objects/{id}/datasource-properties` | 当前 Catalog 快照中允许公开的数据源配置 |
+| `POST /v2/semantic/objects/batch` | 按请求顺序返回最多 16 个当前语义定义，缺失项逐项报告 `not_found`；响应上限 1 MiB |
+| `GET /v2/help` | 按重复的 `target` 参数返回最多 12 个实时 Help 页面及其链接目标或候选 |
 | `POST /v2/semantic/reload` | 原子重载当前模型，请求体为空 |
 | `GET /v2/sessions` | 已保存 Session，按更新时间倒序 |
 | `GET /v2/sessions/{session_id}/frames` | 已提交 Frame，按提交时间倒序 |
@@ -217,6 +219,19 @@ curl -H "Authorization: Bearer $MARIVO_API_TOKEN" \
 已有加载进行时返回 `409 catalog_load_in_progress`。重载期间可继续读取旧快照；成功重载
 使旧 Catalog 游标失效。客户端断开后加载继续至加载期限，服务关闭时取消活动 worker。
 响应大小和时间限制也约束 Catalog 加载。重载不改变任何已保存 Frame 或 DataFrame。
+
+### 批量详情与 Help
+
+`POST /v2/semantic/objects/batch` 接受 `{"ids": [...]}`，包含 1 至 16 个互不相同的
+canonical ID。结果保持请求顺序。命中项的 `object` 与 `GET /v2/semantic/objects/{id}`
+一致；缺失 ID 返回 `{"id", "status": "not_found", "repair"}`，不影响其他项。响应上限为
+1 MiB，`--max-response-mib` 更小时取该值。超限返回 `413 response_too_large`，请减少
+ID 或逐个读取大对象。
+
+`GET /v2/help?target=analysis.quickstart&target=semantic.quickstart` 按请求顺序渲染
+最多 12 个完整 canonical 目标，允许重复。命中项返回与 `marivo.help(target)` 相同的
+页面，以及 canonical 目标、类型和页面链接的精确 Help 目标。未注册或有歧义的目标返回
+状态、说明和已注册候选。Help 不执行示例、不创建 Session，也不读取数据源。
 
 ## 保留与失败
 

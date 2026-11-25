@@ -10,6 +10,7 @@ import re
 import sqlite3
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from pathlib import Path
 from threading import Event
 from time import monotonic
@@ -21,13 +22,17 @@ from marivo._kernel.refs import SemanticKind
 from marivo.analysis.errors import AnalysisError, ArtifactNotFoundError
 from marivo.analysis.session.read_spi import MaterializationError, ResultStorageError
 from marivo.semantic.spi import make_catalog_ref
-from marivo.server import dataframes
+from marivo.server import dataframes, help_reads
 from marivo.server.catalog_reads import CatalogReads
 from marivo.server.dataframes import dataframe_id
 from marivo.server.frames import FrameReads
 from marivo.server.protocol import (
     DEFAULT_SEARCH_MIN_SIMILARITY,
     KINDS,
+    MAX_BATCH_MIB,
+    MAX_BATCH_OBJECTS,
+    MAX_HELP_TARGET_LENGTH,
+    MAX_HELP_TARGETS,
     MAX_SEARCH_QUERY_LENGTH,
     ROUTES,
     Route,
@@ -50,6 +55,7 @@ _WORKERS = 4
 _MAX_REQUESTS = 16
 _METHODS = (b"GET", b"POST", b"OPTIONS")
 _HEADERS = {b"authorization", b"content-type"}
+_MAX_BODY = 64 * 1024
 
 
 def unavailable() -> ServiceError:
@@ -62,8 +68,40 @@ def unavailable() -> ServiceError:
     )
 
 
+def _help_targets(route: Route, raw: bytes) -> tuple[str, ...]:
+    try:
+        pairs = parse_qsl(
+            raw.decode("ascii"),
+            keep_blank_values=True,
+            strict_parsing=True,
+            errors="strict",
+            max_num_fields=MAX_HELP_TARGETS,
+        )
+    except (ValueError, UnicodeError):
+        pairs = []
+    targets = tuple(value for name, value in pairs if name == "target")
+    if (
+        not targets
+        or len(targets) != len(pairs)
+        or any(
+            len(target) > MAX_HELP_TARGET_LENGTH
+            or re.fullmatch(r"[a-z_][a-z0-9_.]*", target) is None
+            for target in targets
+        )
+    ):
+        raise bad_request(
+            "target",
+            f"Help requires 1 through {MAX_HELP_TARGETS} complete canonical target parameters.",
+            "Repeat target=<canonical target> for each page, for example "
+            "target=analysis.quickstart&target=semantic.quickstart.",
+        )
+    return targets
+
+
 def _query(route: Route, raw: bytes) -> dict[str, str]:
     pairs: list[tuple[str, str]] = []
+    if route.name == "help":
+        return {}
     if raw:
         try:
             pairs = parse_qsl(
@@ -137,6 +175,44 @@ def _search_min_similarity(query: dict[str, str]) -> float:
     return similarity
 
 
+def _semantic_id(value: str, location: str) -> None:
+    kind, _, semantic_path = value.partition(":")
+    try:
+        make_catalog_ref(semantic_path, SemanticKind(kind))
+    except (ValueError, TypeError):
+        raise bad_request(
+            location, "Invalid semantic identity.", "Use a canonical kind:path."
+        ) from None
+
+
+def _batch_ids(body: bytes) -> tuple[str, ...]:
+    repair = (
+        f'Send a JSON object {{"ids": [...]}} with 1 through {MAX_BATCH_OBJECTS} distinct '
+        "canonical kind:path IDs."
+    )
+    try:
+        decoded: object = json.loads(body)
+    except (ValueError, UnicodeError):
+        raise bad_request("body", "The request body is not valid JSON.", repair) from None
+    ids: object = decoded.get("ids") if isinstance(decoded, dict) else None
+    if (
+        not isinstance(decoded, dict)
+        or set(decoded) != {"ids"}
+        or not isinstance(ids, list)
+        or not 1 <= len(ids) <= MAX_BATCH_OBJECTS
+        or not all(isinstance(item, str) for item in ids)
+    ):
+        raise bad_request("body", "Invalid batch request.", repair)
+    selected = tuple(str(item) for item in ids)
+    if len(set(selected)) != len(selected):
+        raise bad_request("body.ids", "Batch IDs must be distinct.", repair)
+    for index, identity in enumerate(selected):
+        if len(identity.encode()) > 4096 or not identity.isprintable():
+            raise bad_request(f"body.ids[{index}]", "Invalid semantic identity.", repair)
+        _semantic_id(identity, f"body.ids[{index}]")
+    return selected
+
+
 def _route(path: str, method: str) -> tuple[Route, dict[str, str]]:
     for route in ROUTES:
         parameters = route.match(path)
@@ -155,13 +231,7 @@ def _route(path: str, method: str) -> tuple[Route, dict[str, str]]:
                     name, "Invalid identity.", "Use an exact identity from the directory."
                 )
             if name == "id":
-                kind, _, semantic_path = value.partition(":")
-                try:
-                    make_catalog_ref(semantic_path, SemanticKind(kind))
-                except (ValueError, TypeError):
-                    raise bad_request(
-                        "id", "Invalid semantic identity.", "Use a canonical kind:path."
-                    ) from None
+                _semantic_id(value, "id")
         return route, parameters
     if any(route.match(path) is not None for route in ROUTES):
         raise ServiceError(
@@ -329,11 +399,12 @@ class ReadApplication:
             route, params = _route(scope["path"], scope["method"])
             operation = route.name
             query = _query(route, scope["query_string"])
+            targets = _help_targets(route, scope["query_string"]) if route.name == "help" else ()
             if self.active >= _MAX_REQUESTS:
                 raise unavailable()
             self.active += 1
             try:
-                result = await self._request(route, params, query, receive)
+                result = await self._request(route, params, query, receive, targets)
                 if result is not None:
                     await self._respond(send, 200, result, cors)
             finally:
@@ -376,6 +447,7 @@ class ReadApplication:
         params: dict[str, str],
         query: dict[str, str],
         receive: ASGIReceiveCallable,
+        targets: tuple[str, ...] = (),
     ) -> bytes | None:
         location = (
             "frame"
@@ -385,25 +457,39 @@ class ReadApplication:
             else route.name
         )
         limits = self.limits
+        if route.name == "objects_batch":
+            limits = replace(limits, mib=min(limits.mib, MAX_BATCH_MIB))
         deadline = limits.deadline()
         budget = Budget(limits, location, deadline, Event())
         work: asyncio.Task[bytes] | None = None
         disconnected: asyncio.Task[None] | None = None
+        body = bytearray()
         try:
             while True:
                 event = await asyncio.wait_for(receive(), max(0, deadline - monotonic()))
                 if event["type"] == "http.disconnect":
                     return None
                 if event["type"] == "http.request":
-                    if event.get("body"):
+                    chunk = event.get("body", b"")
+                    if chunk and route.body is None:
                         raise bad_request(
                             "body",
                             "This route accepts an empty request body.",
                             "Remove the request body and retry.",
                         )
+                    body.extend(chunk)
+                    if len(body) > _MAX_BODY:
+                        raise bad_request(
+                            "body",
+                            f"The request body exceeds {_MAX_BODY} bytes.",
+                            "Send fewer or shorter identities.",
+                        )
                     if not event.get("more_body", False):
                         break
-            work = asyncio.create_task(self._dispatch(route, params, query, budget))
+            ids = _batch_ids(bytes(body)) if route.name == "objects_batch" else ()
+            work = asyncio.create_task(
+                self._dispatch(route, params, query, budget, ids=ids, targets=targets)
+            )
             disconnected = asyncio.create_task(_disconnect(receive))
             done, _ = await asyncio.wait(
                 (work, disconnected),
@@ -445,6 +531,9 @@ class ReadApplication:
         params: dict[str, str],
         query: dict[str, str],
         budget: Budget,
+        *,
+        ids: tuple[str, ...] = (),
+        targets: tuple[str, ...] = (),
     ) -> bytes:
         name = route.name
         limit = int(query.get("limit", "20"))
@@ -471,6 +560,8 @@ class ReadApplication:
             )
         if name == "openapi":
             return await self._worker(budget, lambda: budget.encode(self.spec))
+        if name == "help":
+            return await self._worker(budget, lambda: budget.encode(help_reads.pages(targets)))
         if name == "info":
             catalog_status = self.catalog.status()
             return await self._worker(
@@ -509,6 +600,8 @@ class ReadApplication:
                 result = snapshot.related(params["id"], relation, limit, cursor)
             elif name == "datasource_properties":
                 result = snapshot.datasource_properties(params["id"])
+            elif name == "objects_batch":
+                result = snapshot.batch(ids)
             else:
                 result = snapshot.detail(params["id"])
             return budget.encode(result)

@@ -122,6 +122,8 @@ class Limits:
             )
         elif location == "directory":
             repair += " A smaller directory limit can also reduce this response."
+        elif location == "objects_batch":
+            repair = "Request fewer IDs per batch, or read large objects individually."
         return ServiceError(
             "response_too_large",
             f"The complete response exceeds the configured {self.mib} MiB response limit.",

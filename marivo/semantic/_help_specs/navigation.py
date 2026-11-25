@@ -221,6 +221,7 @@ def _root_sections() -> tuple[SemanticRootSection, ...]:
             members=tuple(
                 _target(target)
                 for target in (
+                    "quickstart",
                     "model",
                     "expressions",
                     "time",
@@ -229,6 +230,7 @@ def _root_sections() -> tuple[SemanticRootSection, ...]:
                 )
             ),
             route_summaries=(
+                "Find, inspect and check existing definitions first.",
                 "Define reusable identity, fields, Metrics, and relationships.",
                 "Compose closed inputs for this question or expressions for a declaration.",
                 "Parse physical time or define business calendars and events.",
@@ -311,6 +313,35 @@ def expression_members(
 
 
 NAVIGATION: tuple[SemanticHelpDescriptor, ...] = (
+    SemanticNavigationTopic(
+        canonical_id="quickstart",
+        summary="Find, inspect and check existing definitions before authoring new ones.",
+        guidance=(
+            "Definitions are Python files under models/semantic/<domain>/; ms.load() reads them strictly.",
+            "Reuse a Catalog object when its business definition, unit and time binding fit the question.",
+            "Edit the owning file for reusable meaning, then load again and check readiness offline;",
+            "validate connects to sources and checks types for the selected closure.",
+        ),
+        example=(
+            "import marivo.semantic as ms\n"
+            "\n"
+            "catalog = ms.load()\n"
+            "catalog.search('revenue', kind='metric', limit=5).show()\n"
+            "# Replace with the selected ID.\n"
+            "revenue = catalog.get('metric:sales.revenue')\n"
+            "revenue.show()\n"
+            "catalog.readiness([revenue]).show()"
+        ),
+        members=(
+            _navigation_route("load the project", _target("load"), owns_discovery=False),
+            _navigation_route("find definitions", _target("catalog"), owns_discovery=False),
+            _navigation_route("define reusable meaning", _target("model"), owns_discovery=False),
+            _navigation_route(
+                "check offline or against sources", _target("validation"), owns_discovery=False
+            ),
+        ),
+        member_heading="Next",
+    ),
     SemanticNavigationTopic(
         canonical_id="field",
         summary="A loaded Dimension, TimeDimension or Measure retains its semantic role and project. Compose objects directly. Declaration symbols require loader binding before analysis. Compare with ==, !=, <, <=, >, >=; for example (region == 'US') & (amount > 0). Combine predicates with &, | and ~ (not Python and/or/not). Deferred values have no .show(); inspect catalog.get('kind:path').show().",

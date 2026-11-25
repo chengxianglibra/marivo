@@ -305,6 +305,7 @@ def test_semantic_task_tree_keeps_definition_and_proof_choices_direct() -> None:
     assert tuple(
         target.canonical_id for section in REGISTRY.root_sections for target in section.members
     ) == (
+        "quickstart",
         "model",
         "expressions",
         "time",
