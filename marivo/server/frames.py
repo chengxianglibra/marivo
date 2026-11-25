@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-from marivo.analysis.errors import SessionStateError
+from marivo.analysis.errors import AnalysisError, SessionStateError
 from marivo.analysis.session.read_spi import (
     CalendarComparisonBinding,
     CalendarDataAxis,
@@ -138,6 +138,62 @@ class FrameReads:
             limit,
             page.next_cursor,
         )
+
+    def page(
+        self,
+        session_id: str,
+        artifact_id: str,
+        limit: int,
+        cursor: str | None,
+        budget: Budget,
+        *,
+        store_id: str,
+    ) -> JsonObject:
+        local = self.local(session_id, store_id=store_id)
+        snapshot = local.frame(artifact_id)
+        scope = (local.store_id, session_id, artifact_id, "frame_page", limit)
+        inner = None
+        if cursor is not None:
+            position = unscoped_cursor(cursor, *scope)
+            if not isinstance(position, str):
+                raise stale_cursor()
+            inner = position
+        axis_names = _exported_axis_names(snapshot)
+        try:
+            page = snapshot.page(
+                limit=limit, cursor=inner, axis_names=axis_names, checkpoint=budget.check
+            )
+        except AnalysisError as error:
+            # The scoped outer cursor proved its selection; the page reader rejects its position.
+            if inner is not None and error.location == "frame.read_page":
+                raise stale_cursor() from None
+            raise
+        rows: list[JsonValue] = list(page_rows(page))
+        coordinates: JsonObject = {
+            slot: [scalar(value, f"data.coordinates.{slot}", exact=True) for value in values]
+            for slot, values in page.coordinates.items()
+        }
+        return {
+            "kind": "analysis_frame_page",
+            "ref": fact(snapshot.ref, "ref"),
+            "description": snapshot.description,
+            "committed_at": snapshot.committed_at.isoformat(),
+            "schema": fact(snapshot.schema, "schema"),
+            "lineage": fact(snapshot.lineage, "lineage"),
+            "source_reads": fact(snapshot.source_reads, "source_reads"),
+            "data": {
+                "layout": fact(page.layout, "data.layout"),
+                "coordinates": coordinates,
+                "rows": rows,
+                "row_count": len(rows),
+                "total_count": page.total_count,
+                "limit": limit,
+                "has_more": page.has_more,
+                "next_cursor": scope_cursor(page.next_cursor, *scope)
+                if page.next_cursor is not None
+                else None,
+            },
+        }
 
     def report(
         self, session_id: str, artifact_id: str, budget: Budget, *, store_id: str | None = None

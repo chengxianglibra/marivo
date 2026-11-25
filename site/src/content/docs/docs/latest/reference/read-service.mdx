@@ -157,8 +157,12 @@ Origins receive CORS headers on errors too. Server-to-server requests need no Or
 | `GET /v2/dataframes/{result_id}` | Exact plain-table result |
 
 Directories accept `limit` 1..100 (default 20) and `cursor`. Continue with the
-same selection/limit. Fixed reads accept no query parameters and return the
-complete saved result or an error. Other methods on these resources return 405;
+same selection/limit. Fixed reads without query parameters return the complete
+saved result or an error. An AnalysisFrame read also accepts `limit` 1..100 and
+`cursor`: it returns `kind: analysis_frame_page` with the same metadata, one ordered
+page of rows and complete keys, `total_count`, `has_more` and `next_cursor`, and no
+periods. Continue with the same Frame and limit; another Frame or limit returns
+`409 invalid_cursor`. Publish with the complete read and preview with pages. Other methods on these resources return 405;
 unknown and retired routes return 404. There are no HTTP v1 aliases or redirects.
 A Frame's Store must match the path identity or the read returns
 `409 invalid_result_reference`. A project without an Analysis Store can still

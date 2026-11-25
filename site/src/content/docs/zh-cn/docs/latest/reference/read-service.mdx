@@ -133,7 +133,10 @@ marivo serve --project-root /srv/sales-project --host 0.0.0.0 --port 8765 \
 | `GET /v2/dataframes/{result_id}` | 精确普通表格 |
 
 目录接受 `limit` 1..100，默认 20，以及 `cursor`；后续页保持相同选择和 limit。
-固定读取不接受查询参数，返回完整结果或错误。已有资源的不支持方法返回 405，
+不带查询参数的固定读取返回完整结果或错误。AnalysisFrame 读取还接受 `limit` 1..100 与
+`cursor`，返回 `kind: analysis_frame_page`：元数据相同，包含一页有序行和完整键、
+`total_count`、`has_more`、`next_cursor`，不含 periods。续页使用同一 Frame 和 limit，
+换 Frame 或 limit 返回 `409 invalid_cursor`。发布使用整份读取，预览使用分页。已有资源的不支持方法返回 405，
 未知或已退役路径返回 404。不提供 HTTP v1 别名或重定向。Frame 的 Store 不匹配时返回
 `409 invalid_result_reference`。没有 Analysis Store 的项目仍可提供 DataFrame，Session
 目录为空。

@@ -196,6 +196,47 @@ def _schema(spec: Document, name: str, payload: object) -> None:
     Draft202012Validator(schema).validate(payload)
 
 
+def _assert_frame_pages(
+    request: Request, spec: Document, ids: Mapping[str, str], report: Document
+) -> None:
+    path = _path(ids)
+    first = _ok(request(path + "?limit=2"))
+    _schema(spec, "FramePageReport", first)
+    _schema(spec, "FrameRead", first)
+    assert first["kind"] == "analysis_frame_page"
+    for key in ("ref", "description", "committed_at", "schema", "lineage", "source_reads"):
+        assert first[key] == report[key]
+    assert first["data"]["layout"] == report["data"]["layout"]
+    assert first["data"]["rows"] == report["data"]["rows"][:2]
+    assert first["data"]["total_count"] == report["data"]["row_count"] == 3
+    assert first["data"]["row_count"] == 2 and first["data"]["has_more"] is True
+    assert "periods" not in first
+    rest = _ok(
+        request(path + "?" + urlencode({"limit": 2, "cursor": first["data"]["next_cursor"]}))
+    )
+    assert rest["data"]["rows"] == report["data"]["rows"][2:]
+    assert rest["data"]["has_more"] is False and rest["data"]["next_cursor"] is None
+    for slot, values in report["data"]["coordinates"].items():
+        assert first["data"]["coordinates"][slot] + rest["data"]["coordinates"][slot] == values
+    # A cursor is bound to its exact Frame and page size.
+    _error(
+        request(path + "?" + urlencode({"limit": 1, "cursor": first["data"]["next_cursor"]})),
+        409,
+        "invalid_cursor",
+    )
+    _error(
+        request(_path(ids, "unit_id") + "?" + urlencode({"cursor": first["data"]["next_cursor"]})),
+        409,
+        "invalid_cursor",
+    )
+    # Omitting both parameters keeps the complete publication read unchanged.
+    assert _ok(request(path)) == report
+    assert _ok(request(path + "?limit=20"))["data"]["rows"] == report["data"]["rows"]
+    large_page = _ok(request(_path(ids, "large_id") + "?limit=100"))
+    assert large_page["data"]["row_count"] == 100
+    assert large_page["data"]["total_count"] == 10_001
+
+
 def test_complete_reports_restart_and_budget(tmp_path: Path) -> None:
     ids = _produce(tmp_path, "--extended")
     path = _path(ids)
@@ -238,11 +279,26 @@ def test_complete_reports_restart_and_budget(tmp_path: Path) -> None:
             {"name": "store_id", "in": "path", "required": True, "schema": {"type": "string"}},
             {"name": "session_id", "in": "path", "required": True, "schema": {"type": "string"}},
             {"name": "artifact_id", "in": "path", "required": True, "schema": {"type": "string"}},
+            {
+                "name": "limit",
+                "in": "query",
+                "required": False,
+                "schema": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20},
+            },
+            {
+                "name": "cursor",
+                "in": "query",
+                "required": False,
+                "schema": {"type": "string", "minLength": 1, "maxLength": 16384},
+            },
         ]
         _schema(spec, "FrameReport", report)
+        _schema(spec, "FrameRead", report)
         _error(request("/v2/openapi.json", bearer=None), 401, "unauthorized")
         for suffix, status, code in (
-            ("?limit=1", 400, "invalid_parameter"),
+            ("?limit=0", 400, "invalid_parameter"),
+            ("?limit=101", 400, "invalid_parameter"),
+            ("?cursor=not-ours", 409, "invalid_cursor"),
             ("?include=rows", 400, "invalid_parameter"),
             ("/data", 404, "not_found"),
             ("/periods", 404, "not_found"),
@@ -268,6 +324,8 @@ def test_complete_reports_restart_and_budget(tmp_path: Path) -> None:
             409,
             "invalid_cursor",
         )
+
+        _assert_frame_pages(request, spec, ids, report)
 
         oversized = request(_path(ids, "large_id"))
         error = _error(oversized, 413, "response_too_large")

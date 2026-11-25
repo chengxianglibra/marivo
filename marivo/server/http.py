@@ -544,6 +544,20 @@ class ReadApplication:
                 budget, lambda: dataframes.report(self.root, params["result_id"], budget)
             )
         if name == "frame":
+            if "limit" in query or "cursor" in query:
+                return await self._worker(
+                    budget,
+                    lambda: budget.encode(
+                        self.frames.page(
+                            session_id,
+                            params["artifact_id"],
+                            limit,
+                            cursor,
+                            budget,
+                            store_id=params["store_id"],
+                        )
+                    ),
+                )
             return await self._worker(
                 budget,
                 lambda: self.frames.report(

@@ -169,8 +169,14 @@ ROUTES = (
     Route(
         "frame",
         "/v2/stores/{store_id}/sessions/{session_id}/frames/{artifact_id}",
-        "FrameReport",
+        "FrameRead",
         "Read one exact saved AnalysisFrame result",
+        _PAGE,
+        description=(
+            "Omit limit and cursor to read the complete saved result, including periods. "
+            "Send limit, cursor or both to read one ordered page of rows and complete keys with "
+            "the same metadata; continue with the same limit until next_cursor is null."
+        ),
     ),
     Route(
         "dataframe",
@@ -384,6 +390,23 @@ def _frame_schemas() -> dict[str, JsonObject]:
                 )
             ),
         ),
+        "FramePageReport": record(
+            kind=literal("analysis_frame_page"),
+            **frame_summary,
+            lineage=ref(FrameLineage.__name__),
+            source_reads=arr(ref(FrameSourceRead.__name__)),
+            data=record(
+                layout=layout,
+                coordinates=mapping(arr(ref("ScalarValue"))),
+                rows=arr(arr(ref("Cell"))),
+                row_count=INT,
+                total_count=INT,
+                limit=INT,
+                has_more=BOOL,
+                next_cursor=nullable(STRING),
+            ),
+        ),
+        "FrameRead": either(ref("FrameReport"), ref("FramePageReport")),
         "DataFrameRef": record(
             schema=literal("marivo.dataframe_ref/v2"), project_root=STRING, result_id=STRING
         ),
