@@ -111,7 +111,7 @@ SPECS: tuple[AuthoringCapability, ...] = (
         preconditions=(
             "Each declaration load uses current source in fresh namespaces for relative model imports, without modifying sys.path. Strict loads retain modules until process exit. Model absolute imports are unsupported.",
             "Restart Python after package upgrades or ordinary dependency changes; ordinary imports retain Python module caching.",
-            "Strict by default. allow_partial=True permits discovery of the validated subset after datasource file execution failures. Inspect page.scope.complete, catalog.load_errors and catalog.excluded_refs. Readiness, validation and preview require a successful strict load.",
+            "Loading is strict: any declaration error raises SemanticLoadFailed with every collected diagnostic and returns no Catalog. Fix the reported files and load again.",
             "Execution failures report the declaration location and keep the original traceback on the error.",
         ),
         example="catalog = ms.load()\ncatalog.show()",

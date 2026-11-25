@@ -38,11 +38,9 @@ process exit, so frequent reloads in a long-lived process accumulate modules.
 Ordinary dependencies retain Python's import cache; restart Python after changing
 those dependencies or upgrading packages.
 
-When a datasource declaration fails to execute, use `ms.load(allow_partial=True)`
-to browse the definitions that still pass validation. Search pages report
-`scope.complete=False`. Inspect `catalog.load_errors` for the root causes and
-`catalog.excluded_refs` for omitted definitions. Readiness, validation, preview,
-and analysis Sessions require a successful strict load.
+Loading is strict. When any datasource or semantic declaration fails,
+`ms.load()` raises `SemanticLoadFailed` with every collected diagnostic and
+returns no Catalog. Fix the reported files, then load again.
 
 ## Domain — owning business scope
 

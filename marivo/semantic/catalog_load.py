@@ -18,7 +18,6 @@ def load(
     *,
     workspace_dir: str | Path | None = None,
     domains: str | Sequence[str] | None = None,
-    allow_partial: bool = False,
 ) -> SemanticCatalog:
     """Load a semantic project and return a browseable SemanticCatalog.
 
@@ -40,9 +39,6 @@ def load(
             Include every domain required by the selected declarations.
             Filtered Relationship references may warn. Fields require their
             owning Entity, and Metrics require their dependencies in scope.
-        allow_partial: Browse the validated subset after datasource declaration
-            execution failures. Search pages disclose incomplete scope, and
-            catalog.load_errors and catalog.excluded_refs explain omissions.
 
     Returns:
         SemanticCatalog on success.
@@ -55,8 +51,9 @@ def load(
         >>> catalog.search(kind="domain").show()
 
     Constraints:
-        Strict by default. A partial Catalog supports discovery and lookup.
-        Readiness, validation and preview require a successful strict load.
+        Loading is strict: any declaration error raises SemanticLoadFailed with
+        every collected diagnostic, and no Catalog is returned. Fix the reported
+        files and load again.
         Does not query a datasource or print to stdout. Source validation is
         separate from this project-level static validation event.
         Configured layer paths must point at authored ``models/`` roots that
@@ -71,7 +68,7 @@ def load(
     """
 
     project = SemanticProject(workspace_dir=workspace_dir)
-    result = project.load(domains=domains, allow_partial=allow_partial)
+    result = project.load(domains=domains)
     if result.status == "errored":
         raise SemanticLoadFailed(result.errors)
     return project.catalog()

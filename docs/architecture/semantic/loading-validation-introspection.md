@@ -30,19 +30,10 @@ Filtered Relationship references may warn. A Dimension or TimeDimension
 requires its owning Entity in the selected scope. Unresolved required Metric
 dependencies also fail loading.
 
-`ms.load(allow_partial=True)` can publish a validated Catalog subset when
-datasource declaration files fail to execute. It drops declarations produced by
-the failed execution and excludes semantic definitions with unavailable
-datasources and their transitive dependents. It still rejects global
-configuration and identity conflicts and validates the retained definitions.
-Search and related pages report `scope.complete=False` and omission counts.
-Inspect `catalog.load_errors` for root causes and `catalog.excluded_refs` for
-excluded semantic identities. Readiness, validation, preview, and analysis
-Sessions require a successful strict load.
-Structural validation of authored definitions and symbolic dependency/cycle checks
-run before exclusion. Missing datasource references whose identity cannot be
-attributed to a discarded declaration remain explicit load diagnostics. Duplicate
-datasource identities in failed files still reject the load. Diagnostic deduplication
+Loading is strict. Any datasource or semantic declaration failure raises
+`SemanticLoadFailed` with every collected diagnostic, and no Catalog is
+returned; there is no partial Catalog. Fix the reported files and load again.
+Duplicate datasource identities in failed files still reject the load. Diagnostic deduplication
 preserves distinct exception causes even when their outer message and location match.
 
 The loader inspects restricted source, captures declarations, resolves complete

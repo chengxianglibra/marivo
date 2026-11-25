@@ -61,7 +61,7 @@ from marivo._kernel.refs import (
 )
 from marivo._kernel.refs import ref as ref_factory
 from marivo._kernel.symbolic import SymbolResolver, symbol_factory
-from marivo.semantic._compiled_state import CompilationGraph, dependent_closure
+from marivo.semantic._compiled_state import CompilationGraph
 from marivo.semantic._deferred_facts import MetricFacts
 from marivo.semantic._deferred_semantics import (
     capture_source_time,
@@ -472,16 +472,12 @@ def _declaration_dependencies(
     indexed: dict[Ref[SemanticKindTag], Deferred],
     by_recipe: dict[int, Ref[SemanticKindTag]],
     available: dict[str, SemanticKind],
-    *,
-    pruning: bool,
 ) -> tuple[
-    dict[Ref[SemanticKindTag], set[Ref[SemanticKindTag]]],
     dict[Ref[SemanticKindTag], set[Ref[SemanticKindTag]]],
     list[SemanticError],
 ]:
     errors: list[SemanticError] = []
     dependencies: dict[Ref[SemanticKindTag], set[Ref[SemanticKindTag]]] = {}
-    pruning_edges: dict[Ref[SemanticKindTag], set[Ref[SemanticKindTag]]] = {}
     for target, value in indexed.items():
         inspection = inspect_capture(value)
         dependencies[target] = set(inspection.symbols)
@@ -493,10 +489,6 @@ def _declaration_dependencies(
                 dependencies[target].add(declared)
             else:
                 pending.extend(_children(recipe))
-        if pruning:
-            pruning_edges[target] = dependencies[target] | {
-                exact.ref for exact in inspection.dependencies
-            }
 
     for target in indexed:
         value = indexed[target]
@@ -514,7 +506,7 @@ def _declaration_dependencies(
                         location_label=_declaration_site(value),
                     )
                 )
-    return dependencies, pruning_edges, errors
+    return dependencies, errors
 
 
 def _declaration_order(
@@ -558,22 +550,16 @@ def publish_declarations(
     sidecar: CompiledExpressionSidecar,
     *,
     graph: CompilationGraph | None = None,
-    excluded: set[Ref[SemanticKindTag]] | None = None,
-    original_registry: Registry | None = None,
 ) -> list[SemanticError]:
     """Index, order, and bind all declarations before publishing the closed scope."""
 
-    authored = _defined_kinds(registry if original_registry is None else original_registry)
-    indexed, by_recipe, errors = _index_declarations(
-        contexts, registry, original_registry or registry, authored
-    )
+    authored = _defined_kinds(registry)
+    indexed, by_recipe, errors = _index_declarations(contexts, registry, registry, authored)
     if errors:
         return errors
 
     available = {**authored, **{reference.path: reference.kind for reference in indexed}}
-    dependencies, pruning_edges, errors = _declaration_dependencies(
-        indexed, by_recipe, available, pruning=bool(excluded)
-    )
+    dependencies, errors = _declaration_dependencies(indexed, by_recipe, available)
     if errors:
         return errors
 
@@ -581,10 +567,6 @@ def publish_declarations(
         order = _declaration_order(indexed, dependencies)
     except SemanticError as error:
         return [error]
-
-    if excluded:
-        excluded.update(dependent_closure(excluded, pruning_edges))
-        order = [target for target in order if target not in excluded]
 
     graph = CompilationGraph.create(registry, sidecar) if graph is None else graph
     resolver = _PublicationResolver(graph)

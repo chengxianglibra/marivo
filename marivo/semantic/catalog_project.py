@@ -25,9 +25,6 @@ class CatalogProject(MaterializerProject, Protocol):
     @property
     def _filtered_domains(self) -> tuple[str, ...]: ...
 
-    @property
-    def _excluded_refs(self) -> tuple[str, ...]: ...
-
     def is_ready(self) -> bool: ...
 
     def errors(self) -> tuple[SemanticError, ...]: ...
@@ -41,10 +38,6 @@ class CatalogProject(MaterializerProject, Protocol):
 
 def project_filtered_domains(project: CatalogProject) -> tuple[str, ...]:
     return project._filtered_domains  # noqa: SLF001 - Project load scope retained by the Catalog.
-
-
-def project_excluded_refs(project: CatalogProject) -> tuple[str, ...]:
-    return project._excluded_refs  # noqa: SLF001 - Identities excluded during the captured load.
 
 
 def project_readiness(

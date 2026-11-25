@@ -99,7 +99,6 @@ from marivo.semantic.catalog_previews import CatalogPreviewer
 from marivo.semantic.catalog_project import CatalogProject as CatalogProject
 from marivo.semantic.catalog_project import (
     project_connections,
-    project_excluded_refs,
     project_filtered_domains,
     project_readiness,
 )
@@ -107,7 +106,6 @@ from marivo.semantic.definition_resolution import ResolvedValue
 from marivo.semantic.dtos import PreviewBatchResult
 from marivo.semantic.errors import (
     ErrorKind,
-    SemanticError,
     SemanticLoadFailed,
     SemanticRuntimeError,
     _raise,
@@ -218,9 +216,7 @@ class SemanticCatalog(RenderableResult):
         "_definitions",
         "_documents",
         "_documents_lock",
-        "_excluded_refs",
         "_index",
-        "_load_errors",
         "_project",
         "_reg",
         "_scope",
@@ -237,8 +233,6 @@ class SemanticCatalog(RenderableResult):
     _documents_lock: LockType
     _definitions: dict[Ref[SemanticKindTag], EntryDefinition]
     _scope: CatalogScope
-    _load_errors: tuple[SemanticError, ...]
-    _excluded_refs: tuple[str, ...]
 
     def __init__(self, project: CatalogProject) -> None:
         state = project_compiled_state(project)
@@ -247,8 +241,6 @@ class SemanticCatalog(RenderableResult):
         object.__setattr__(self, "_project", project)
         object.__setattr__(self, "_state", state)
         object.__setattr__(self, "_reg", self._state.registry)
-        object.__setattr__(self, "_load_errors", project.errors())
-        object.__setattr__(self, "_excluded_refs", project_excluded_refs(project))
         object.__setattr__(self, "_definitions", {})
         object.__setattr__(self, "_documents", None)
         object.__setattr__(self, "_documents_lock", Lock())
@@ -271,9 +263,6 @@ class SemanticCatalog(RenderableResult):
                 ),
                 tuple(sorted(self._reg.domains)),
                 self.definition_fingerprint,
-                complete=not self._load_errors,
-                load_error_count=len(self._load_errors),
-                excluded_count=len(self._excluded_refs),
             ),
         )
 
@@ -297,21 +286,11 @@ class SemanticCatalog(RenderableResult):
         """Return the workspace directory path."""
         return self._project.workspace_dir
 
-    @property
-    def load_errors(self) -> tuple[SemanticError, ...]:
-        """Root diagnostics for a partial Catalog, empty for a complete load."""
-        return self._load_errors
-
-    @property
-    def excluded_refs(self) -> tuple[str, ...]:
-        """Known semantic identities excluded due to unavailable sources."""
-        return self._excluded_refs
-
     def _require_ready(self) -> Registry:
         reg = self._reg
-        if not self._load_errors and self._project.is_ready():
+        if self._project.is_ready():
             return reg
-        errors = self._load_errors or self._project.errors()
+        errors = self._project.errors()
         if errors:
             raise SemanticLoadFailed(errors)
         _raise(
@@ -332,8 +311,7 @@ class SemanticCatalog(RenderableResult):
     @override
     def _repr_identity(self) -> str:
         fingerprint = self.definition_fingerprint[:12]
-        partial = " partial" if self._load_errors else ""
-        return f"SemanticCatalog{partial} fingerprint={fingerprint} objects={len(self._index.refs)}"
+        return f"SemanticCatalog fingerprint={fingerprint} objects={len(self._index.refs)}"
 
     @override
     def _card(self) -> Card:
@@ -356,12 +334,6 @@ class SemanticCatalog(RenderableResult):
             .field("loaded_domains", ", ".join(self._scope.domains))
             .field("definition_fingerprint", self.definition_fingerprint)
         )
-        if self._load_errors:
-            card.field(
-                "partial_catalog",
-                f"{len(self._load_errors)} load errors; {len(self._excluded_refs)} "
-                "semantic objects excluded. Inspect .load_errors and .excluded_refs.",
-            )
         return card.table(columns=("kind", "count"), rows=counts, row_count=len(counts))
 
     @staticmethod
@@ -429,18 +401,6 @@ class SemanticCatalog(RenderableResult):
         entry = self._index.entry(ref)
         if entry is not None:
             return cast("SemanticObject", entry)
-        if self._load_errors:
-            _raise(
-                ErrorKind.NOT_FOUND,
-                f"Canonical identity {identity!r} is unavailable in this partial Catalog.",
-                cls=SemanticRuntimeError,
-                refs=(identity,),
-                repair_value=repair(
-                    kind="reload",
-                    canonical_id="load",
-                    action="Inspect catalog.load_errors, fix the failed declarations, and reload.",
-                ),
-            )
         known_outside = any(ref in self._entry_dependencies(item) for item in self._index.refs)
         if known_outside:
             _raise(

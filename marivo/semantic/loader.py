@@ -48,8 +48,6 @@ from marivo.datasource.spi import (
 from marivo.semantic._compiled_state import (
     CompilationGraph,
     build_compiled_state,
-    definition_graph,
-    dependent_closure,
 )
 from marivo.semantic._expression_values import _ExpressionCarrier
 from marivo.semantic._loader_decorator import entity_constructor_decorator_error
@@ -128,7 +126,7 @@ def _wrap_datasource_error(error: Exception) -> SemanticLoadError:
 class LoadResult:
     """Result of a project load attempt."""
 
-    status: Literal["ready", "partial", "errored"]
+    status: Literal["ready", "errored"]
     errors: tuple[SemanticError, ...] = ()
     warnings: tuple[StructuredWarning, ...] = ()
     registry: Registry | None = None
@@ -136,7 +134,6 @@ class LoadResult:
     compiled_state: CompiledSemanticState | None = None
     filtered_models: tuple[str, ...] = ()
     datasource_irs: tuple[DatasourceIR, ...] = ()
-    excluded_refs: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -485,26 +482,6 @@ def _build_registry(
     return registry, expression_sidecar, ()
 
 
-def _exclude_unavailable_sources(
-    registry: Registry, sidecar: CompiledExpressionSidecar, contexts: Sequence[LoaderContext]
-) -> set[Ref[SemanticKindTag]]:
-    """Remove unbound Entities and their physical dependents before assembly."""
-    definitions, dependencies = definition_graph(registry, sidecar)
-    roots = {
-        ref
-        for ref, definition in definitions.items()
-        if isinstance(definition, EntityIR) and definition.datasource not in registry.datasources
-    }
-    excluded = dependent_closure(roots, dependencies)
-    for context in contexts:
-        context.pending_definitions[:] = [
-            definition
-            for definition in context.pending_definitions
-            if definition.ref not in excluded
-        ]
-    return excluded
-
-
 def _models_root_from_path(path: Path, *, is_external: bool) -> ModelsRoot:
     models_root = Path(path).resolve()
     return ModelsRoot(
@@ -602,7 +579,6 @@ def load_project(
     models: Sequence[str] | None = None,
     models_roots: Sequence[Path] | None = None,
     project_root: Path | None = None,
-    allow_partial: bool = False,
 ) -> LoadResult:
     """Load domains from the semantic project root.
 
@@ -650,23 +626,12 @@ def load_project(
         _ensure_package(module_prefix, root_spec.semantic_root)
         all_model_dirs.extend(_discover_model_dirs(root_spec.semantic_root))
 
-    datasource_result = load_models_datasources(datasource_roots, isolate_failures=allow_partial)
-    source_errors: tuple[SemanticError, ...] = tuple(
-        _wrap_datasource_error(error) for error in datasource_result.errors
-    )
-    source_errors = _distinct_source_errors(source_errors)
-    partial = (
-        allow_partial
-        and bool(source_errors)
-        and all(
-            isinstance(error, DatasourceError)
-            and not isinstance(error, DatasourceDuplicateError)
-            and error.source_location is not None
-            for error in datasource_result.errors
+    datasource_result = load_models_datasources(datasource_roots)
+    errors.extend(
+        _distinct_source_errors(
+            tuple(_wrap_datasource_error(error) for error in datasource_result.errors)
         )
     )
-    if not partial:
-        errors.extend(source_errors)
     datasource_irs.extend(datasource_result.datasources)
 
     model_dirs, filter_warnings = _filter_model_dirs(all_model_dirs, models)
@@ -701,52 +666,21 @@ def load_project(
     errors.extend(assembly_errors)
 
     errors.extend(semantic_duplicate_errors(all_contexts))
-    excluded: set[Ref[SemanticKindTag]] = set()
-    original_registry: Registry | None = None
     loaded_models_set = {d.name for d in model_dirs} if models is not None else None
     asm_errors, asm_warnings = assembly_validate(
         registry, expression_sidecar, loaded_models=loaded_models_set
     )
-    if partial and not errors:
-        # Validate authored structure before pruning so an unavailable datasource
-        # cannot hide an invalid clock, field binding or relationship.
-        discarded_names = {item.name for item in datasource_result.discarded}
-        authored_errors, asm_errors = asm_errors, []
-        for error in authored_errors:
-            if error.kind == ErrorKind.MISSING_DATASOURCE_REF:
-                if error.received not in discarded_names:
-                    source_errors = (*source_errors, error)
-            else:
-                asm_errors.append(error)
-    if partial and not errors and not asm_errors:
-        excluded = _exclude_unavailable_sources(registry, expression_sidecar, all_contexts)
-        if excluded:
-            original_registry = registry
-            registry, expression_sidecar, assembly_errors = _build_registry(
-                all_contexts, datasource_irs=tuple(datasource_irs)
-            )
-            errors.extend(assembly_errors)
-            asm_errors, asm_warnings = assembly_validate(
-                registry, expression_sidecar, loaded_models=loaded_models_set
-            )
     errors.extend(asm_errors)
     warnings.extend(asm_warnings)
     if not errors:
         compilation_graph = CompilationGraph.create(registry, expression_sidecar)
         errors.extend(
             publish_declarations(
-                all_contexts,
-                registry,
-                expression_sidecar,
-                graph=compilation_graph,
-                excluded=excluded,
-                original_registry=original_registry,
+                all_contexts, registry, expression_sidecar, graph=compilation_graph
             )
         )
 
-    status: Literal["ready", "partial", "errored"] = (
-        "errored" if errors else "partial" if partial else "ready"
-    )
+    status: Literal["ready", "errored"] = "errored" if errors else "ready"
     filtered_models_tuple = tuple(d.name for d in model_dirs) if models is not None else ()
     compiled_state = (
         build_compiled_state(
@@ -763,12 +697,11 @@ def load_project(
     )
     return LoadResult(
         status=status,
-        errors=(*source_errors, *errors) if partial else tuple(errors),
+        errors=tuple(errors),
         warnings=tuple(warnings),
         registry=registry if status != "errored" else None,
         expression_sidecar=expression_sidecar if status != "errored" else None,
         compiled_state=compiled_state,
         filtered_models=filtered_models_tuple,
         datasource_irs=tuple(datasource_irs),
-        excluded_refs=tuple(sorted(ref.key for ref in excluded)),
     )

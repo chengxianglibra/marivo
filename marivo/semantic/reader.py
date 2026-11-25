@@ -83,7 +83,7 @@ class SemanticProject:
                 workspace_dir = resolve_project_root()
             self._workspace_dir = Path(workspace_dir).resolve()
             self._semantic_root = self._workspace_dir / SEMANTIC_DIR
-        self._status: str = "unloaded"  # unloaded | ready | partial | errored
+        self._status: str = "unloaded"  # unloaded | ready | errored
         self._errors: tuple[SemanticError, ...] = ()
         self._warnings: tuple[StructuredWarning, ...] = ()
         self._registry: Registry | None = None
@@ -96,7 +96,6 @@ class SemanticProject:
             resolver=current_resolver(),
         )
         self._datasource_irs: tuple[DatasourceIR, ...] = ()
-        self._excluded_refs: tuple[str, ...] = ()
 
     @property
     def semantic_root(self) -> Path:
@@ -113,9 +112,7 @@ class SemanticProject:
         """Return the workspace directory path."""
         return self._workspace_dir
 
-    def load(
-        self, domains: str | Sequence[str] | None = None, *, allow_partial: bool = False
-    ) -> LoadResult:
+    def load(self, domains: str | Sequence[str] | None = None) -> LoadResult:
         """Load the project from disk.
 
         When *domains* is specified, only those domain directories are loaded.
@@ -134,7 +131,6 @@ class SemanticProject:
             self._compiled_state = None
             self._runtime_metadata = {}
             self._datasource_irs = ()
-            self._excluded_refs = ()
         if self._semantic_root.exists() and not self._semantic_root.is_dir():
             _raise(
                 ErrorKind.INVALID_PROJECT,
@@ -168,7 +164,6 @@ class SemanticProject:
                 models=self._filtered_domains if self._filtered_domains else None,
                 models_roots=models_roots,
                 project_root=self._workspace_dir,
-                allow_partial=allow_partial,
             )
         self._status = result.status
         self._errors = result.errors
@@ -177,7 +172,6 @@ class SemanticProject:
         self._expression_sidecar = result.expression_sidecar
         self._compiled_state = result.compiled_state
         self._datasource_irs = result.datasource_irs
-        self._excluded_refs = result.excluded_refs
         return result
 
     def is_ready(self) -> bool:

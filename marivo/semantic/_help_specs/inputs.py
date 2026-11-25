@@ -193,11 +193,6 @@ _PARAMETERS: dict[str, tuple[str, str, tuple[LiveHelpTarget, ...]]] = {
         "None or an empty sequence loads all domains. Include every required dependency domain when selecting a scope.",
         (),
     ),
-    "allow_partial": (
-        "bool",
-        "Defaults to False. True permits browsing the validated subset after datasource file execution failures.",
-        (),
-    ),
     "timezone": (
         "Text",
         "Use an IANA or fixed-offset timezone. snapshot requires a business-day boundary zone; DATE partition fields must declare the same zone.",
@@ -231,7 +226,7 @@ _PARAMETERS: dict[str, tuple[str, str, tuple[LiveHelpTarget, ...]]] = {
 }
 
 _EXTRAS: dict[str, tuple[str, ...]] = {
-    "load": ("workspace_dir", "domains", "allow_partial"),
+    "load": ("workspace_dir", "domains"),
     "snapshot": ("timezone",),
     "validity": ("interval", "open_end"),
     "domain": ("default", "ai_context"),
