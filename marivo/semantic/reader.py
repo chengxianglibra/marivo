@@ -5,6 +5,8 @@ Agent-facing semantic reading goes through ``ms.load()`` and ``SemanticCatalog``
 
 from __future__ import annotations
 
+import sqlite3
+import warnings
 from collections.abc import Iterable, Sequence
 from contextlib import AbstractContextManager
 from pathlib import Path
@@ -38,6 +40,7 @@ from marivo.semantic.readiness import (
 )
 from marivo.semantic.runtime_check.materializer import EntityRuntimeMetadata
 from marivo.semantic.static_check.registry import Registry
+from marivo.semantic.versions import register, root_label, snapshot_sources
 
 __all__ = [
     "ReadinessInputSummary",
@@ -96,6 +99,8 @@ class SemanticProject:
             resolver=current_resolver(),
         )
         self._datasource_irs: tuple[DatasourceIR, ...] = ()
+        self._version: str | None = None
+        self._version_seq: int | None = None
 
     @property
     def semantic_root(self) -> Path:
@@ -131,6 +136,8 @@ class SemanticProject:
             self._compiled_state = None
             self._runtime_metadata = {}
             self._datasource_irs = ()
+            self._version = None
+            self._version_seq = None
         if self._semantic_root.exists() and not self._semantic_root.is_dir():
             _raise(
                 ErrorKind.INVALID_PROJECT,
@@ -155,10 +162,10 @@ class SemanticProject:
                     hint="Fix the explicit marivo.toml configuration and rerun ms.load().",
                 )
             )
+        models_roots = (self._workspace_dir / AUTHORED_DIR, *configured_roots)
         if config_errors:
             result = LoadResult(status="errored", errors=tuple(config_errors))
         else:
-            models_roots = (self._workspace_dir / AUTHORED_DIR, *configured_roots)
             result = load_project(
                 self._semantic_root,
                 models=self._filtered_domains if self._filtered_domains else None,
@@ -172,7 +179,49 @@ class SemanticProject:
         self._expression_sidecar = result.expression_sidecar
         self._compiled_state = result.compiled_state
         self._datasource_irs = result.datasource_irs
+        if result.status == "ready" and result.compiled_state is not None:
+            self._record_version(models_roots, result)
         return result
+
+    def _record_version(self, models_roots: Sequence[Path], result: LoadResult) -> None:
+        """Identify the executed sources and register them; a store failure only warns."""
+        assert result.compiled_state is not None
+        snapshot = snapshot_sources(
+            roots=models_roots,
+            labels=tuple(root_label(root, self._workspace_dir) for root in models_roots),
+            domains=self._filtered_domains,
+            executed=result.executed_sources,
+        )
+        self._version = snapshot.manifest.version_id
+        try:
+            self._version_seq = register(
+                self._workspace_dir,
+                snapshot,
+                object_count=len(result.compiled_state.definitions),
+            )
+        except (OSError, sqlite3.Error) as error:
+            warning = StructuredWarning(
+                kind="semantic_version_unregistered",
+                message=(
+                    f"Semantic version {self._version} was not registered: "
+                    f"{type(error).__name__}: {error}. The Catalog is usable; a Session "
+                    "pins its version only after registration succeeds."
+                ),
+                refs=(str(self.state_root / "semantic" / "versions"),),
+                location=None,
+            )
+            self._warnings = (*self._warnings, warning)
+            warnings.warn(str(warning), UserWarning, stacklevel=4)
+
+    @property
+    def version(self) -> str | None:
+        """Semantic version ID of the last successful load."""
+        return self._version
+
+    @property
+    def version_seq(self) -> int | None:
+        """Local sequence number of that version, or None when unregistered."""
+        return self._version_seq
 
     def is_ready(self) -> bool:
         """Return True if the project is in the ready state."""

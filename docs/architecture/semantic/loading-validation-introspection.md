@@ -30,6 +30,21 @@ Filtered Relationship references may warn. A Dimension or TimeDimension
 requires its owning Entity in the selected scope. Unresolved required Metric
 dependencies also fail loading.
 
+Each successful strict load has a project semantic version. Its manifest
+records the model roots by project-relative path, the domain filter and the
+SHA-256 of every executed datasource, semantic and relative-helper file, using
+the exact bytes Python compiled. `catalog.version` is `sha256:` over that
+manifest, fixed at load and read without disk access. Equal files and scope give
+the same ID in any directory; a comment-only edit gives a new ID; a domain filter
+differs from a full load; `models/ontology.py` is excluded. The load registers
+the version in `.marivo/semantic/versions/`: SQLite (WAL) rows with a local
+sequence, the previous version of the same scope as parent, first-seen time,
+Marivo version, file and object counts, plus zlib-compressed content-addressed
+blobs written atomically. A repeated version writes nothing; concurrent loads
+register one row. A project without authored files gains no state. When the
+store cannot be written the Catalog is still returned with its version, and a
+`semantic_version_unregistered` warning is recorded and emitted.
+
 Loading is strict. Any datasource or semantic declaration failure raises
 `SemanticLoadFailed` with every collected diagnostic, and no Catalog is
 returned; there is no partial Catalog. Fix the reported files and load again.

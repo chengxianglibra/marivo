@@ -222,6 +222,7 @@ TYPE_CONTRACTS: Mapping[type, TypeContractSpec] = MappingProxyType(
                     "definition_fingerprint",
                     "semantic_root",
                     "workspace_dir",
+                    "version",
                 ),
                 methods=(
                     "get",

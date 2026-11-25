@@ -592,6 +592,7 @@ class StructuredWarning:
         "time_dimension_pushdown_advisory",
         "time_dimension_dtype_advisory",
         "filtered_domain_ref",
+        "semantic_version_unregistered",
     ]
     message: str
     refs: tuple[str, ...]

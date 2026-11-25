@@ -38,6 +38,12 @@ process exit, so frequent reloads in a long-lived process accumulate modules.
 Ordinary dependencies retain Python's import cache; restart Python after changing
 those dependencies or upgrading packages.
 
+Every successful load has a semantic version. `catalog.version` is a
+`sha256:` ID over the exact datasource and semantic files the load executed and
+its domain filter, and the load records it under `.marivo/semantic/versions/`.
+The same files give the same ID in any directory; any edit, including a comment,
+gives a new one. `models/ontology.py` is not part of the version.
+
 Loading is strict. When any datasource or semantic declaration fails,
 `ms.load()` raises `SemanticLoadFailed` with every collected diagnostic and
 returns no Catalog. Fix the reported files, then load again.

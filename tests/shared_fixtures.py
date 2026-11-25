@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 import tempfile
 from collections.abc import Callable, Iterator, Mapping
@@ -305,6 +306,11 @@ def captured_catalog(
     project._expression_sidecar = sidecar
     project._warnings = tuple(warnings)
     project._status = "ready"
+    # Injected compiled state has no executed files; stand in a stable version for it.
+    project._version = (
+        "sha256:"
+        + hashlib.sha256(project._compiled_state.definition_fingerprint.encode()).hexdigest()
+    )
     return SemanticCatalog(project)
 
 

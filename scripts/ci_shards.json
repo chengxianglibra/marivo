@@ -491,6 +491,7 @@
       "tests/semantic/test_semantic_identity_relationship.py",
       "tests/semantic/test_semantic_layer_paths.py",
       "tests/semantic/test_semantic_live_help.py",
+      "tests/semantic/test_semantic_versions.py",
       "tests/semantic/test_semantic_reader.py",
       "tests/semantic/test_semantic_validator.py",
       "tests/semantic/test_symbolic_authoring.py",

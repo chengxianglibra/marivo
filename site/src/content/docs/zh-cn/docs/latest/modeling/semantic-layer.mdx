@@ -35,6 +35,11 @@ def revenue():
 因此长驻进程频繁重载会累计模块。普通依赖仍使用 Python 导入缓存；修改这些
 依赖或升级包后应重启 Python。
 
+每次成功加载都有一个语义版本。`catalog.version` 是基于本次实际执行的 datasource
+和语义文件以及 domain 过滤计算的 `sha256:` ID，加载时登记到 `.marivo/semantic/versions/`。
+相同文件在任何目录得到相同 ID；任何修改（包括只改注释）都会得到新 ID。`models/ontology.py`
+不计入版本。
+
 加载是严格的。任一 datasource 或语义声明失败时，`ms.load()` 抛出
 `SemanticLoadFailed` 并附带全部诊断，不返回 Catalog。修复报告的文件后重新加载。
 

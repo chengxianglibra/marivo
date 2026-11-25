@@ -222,6 +222,8 @@ class SemanticCatalog(RenderableResult):
         "_scope",
         "_search_config",
         "_state",
+        "_version",
+        "_version_seq",
     )
 
     _project: CatalogProject
@@ -233,6 +235,8 @@ class SemanticCatalog(RenderableResult):
     _documents_lock: LockType
     _definitions: dict[Ref[SemanticKindTag], EntryDefinition]
     _scope: CatalogScope
+    _version: str
+    _version_seq: int | None
 
     def __init__(self, project: CatalogProject) -> None:
         state = project_compiled_state(project)
@@ -241,6 +245,11 @@ class SemanticCatalog(RenderableResult):
         object.__setattr__(self, "_project", project)
         object.__setattr__(self, "_state", state)
         object.__setattr__(self, "_reg", self._state.registry)
+        version = project.version
+        if version is None:
+            raise SemanticLoadFailed(project.errors())
+        object.__setattr__(self, "_version", version)
+        object.__setattr__(self, "_version_seq", project.version_seq)
         object.__setattr__(self, "_definitions", {})
         object.__setattr__(self, "_documents", None)
         object.__setattr__(self, "_documents_lock", Lock())
@@ -275,6 +284,24 @@ class SemanticCatalog(RenderableResult):
     def definition_fingerprint(self) -> str:
         """Canonical identity of this catalog's immutable compiled graph."""
         return self._state.definition_fingerprint
+
+    @property
+    def version(self) -> str:
+        """Semantic version ID of the exact sources and scope this Catalog loaded.
+
+        Returns:
+            ``sha256:<hex>`` over the executed model files and the load scope. The
+            value is fixed when the Catalog loads; reading it does not touch disk.
+
+        Example:
+            ``catalog.version`` -> ``'sha256:3986…'``.
+
+        Constraints:
+            Equal files and scope give the same ID in any directory. A domain filter
+            gives a different ID from a full load. ``models/ontology.py`` is not part
+            of the version.
+        """
+        return self._version
 
     @property
     def semantic_root(self) -> Path:
@@ -333,6 +360,12 @@ class SemanticCatalog(RenderableResult):
             .field("model_roots", ", ".join(self._scope.model_roots))
             .field("loaded_domains", ", ".join(self._scope.domains))
             .field("definition_fingerprint", self.definition_fingerprint)
+            .field(
+                "semantic_version",
+                self._version
+                if self._version_seq is None
+                else f"v{self._version_seq} ({self._version})",
+            )
         )
         return card.table(columns=("kind", "count"), rows=counts, row_count=len(counts))
 

@@ -556,6 +556,7 @@ def test_catalog_type_contract_uses_the_closed_directory_protocol() -> None:
         "definition_fingerprint",
         "semantic_root",
         "workspace_dir",
+        "version",
     )
     assert page_contract.public_properties == (
         "items",

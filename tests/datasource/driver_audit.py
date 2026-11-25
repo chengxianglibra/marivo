@@ -169,10 +169,18 @@ def _governed_origin(sql: str, frame: FrameType) -> Origin | None:
     return None
 
 
-def classify(sql: str, stack: tuple[FrameType, ...], *, store_connection: bool) -> Origin:
+def classify(
+    sql: str,
+    stack: tuple[FrameType, ...],
+    *,
+    store_connection: bool,
+    version_connection: bool = False,
+) -> Origin:
     """Bind the actual driver argument to its current owning call, never SQL syntax."""
     if store_connection:
         return Origin("store", "analysis.materialization.store.SessionStore", "persistence")
+    if version_connection:
+        return Origin("store", "semantic.versions", "persistence")
     for frame in stack:
         origin = _governed_origin(sql, frame)
         if origin is not None:
@@ -223,7 +231,16 @@ class DriverAudit:
     submissions: list[NativeSubmission] = field(default_factory=list)
     _connections: dict[int, int] = field(default_factory=dict)
     _store_connections: set[int] = field(default_factory=set)
+    _version_connections: set[int] = field(default_factory=set)
     _connection_objects: list[object] = field(default_factory=list)
+
+    def register_owner(self, connection: object) -> None:
+        """Mark a SQLite connection opened by a Marivo persistence store."""
+        files = {frame.f_code.co_filename.replace("\\", "/") for frame in frames()}
+        if any(path.endswith("/marivo/analysis/materialization/store.py") for path in files):
+            self._store_connections.add(id(connection))
+        if any(path.endswith("/marivo/semantic/versions.py") for path in files):
+            self._version_connections.add(id(connection))
 
     def observe(
         self, backend: str, boundary: str, connection: object, sql: str
@@ -234,7 +251,10 @@ class DriverAudit:
             self._connection_objects.append(connection)
         number = self._connections[identity]
         origin = classify(
-            sql, tuple(frames()), store_connection=identity in self._store_connections
+            sql,
+            tuple(frames()),
+            store_connection=identity in self._store_connections,
+            version_connection=identity in self._version_connections,
         )
         record = NativeSubmission(
             backend,
@@ -518,13 +538,7 @@ def native_audit(monkeypatch: pytest.MonkeyPatch, backend: str) -> Iterator[Driv
             connection = original_sqlite(*args, **kwargs, factory=SQLiteConnectionWitness)
             assert isinstance(connection, SQLiteConnectionWitness)
             connection.audit = audit
-            if any(
-                frame.f_code.co_filename.replace("\\", "/").endswith(
-                    "/marivo/analysis/materialization/store.py"
-                )
-                for frame in frames()
-            ):
-                audit._store_connections.add(id(connection))
+            audit.register_owner(connection)
 
             def traced(sql: str) -> None:
                 # SQLite calls this immediately before its native VM executes.
