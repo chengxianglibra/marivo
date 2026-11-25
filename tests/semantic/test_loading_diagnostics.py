@@ -327,3 +327,36 @@ def test_strict_load_preserves_reserved_identity_error_in_failed_file(tmp_path: 
     with pytest.raises(SemanticLoadFailed) as caught:
         ms.load(workspace_dir=tmp_path)
     assert any(error.kind == "duplicate_name" for error in caught.value.errors)
+
+
+def test_strict_load_captures_exact_bytes_of_every_executed_file(tmp_path: Path) -> None:
+    files = {
+        "datasources/_shared.py": "PATH = ':memory:'\n",
+        "datasources/warehouse.py": (
+            "import marivo.datasource as md\nfrom ._shared import PATH\n"
+            "md.duckdb(name='warehouse', path=PATH)\n"
+        ),
+        "semantic/demo/_domain.py": (
+            "import marivo.semantic as ms\nms.domain(name='demo', owner='Tester')\n"
+        ),
+        "semantic/demo/_names.py": "TABLE = 'events'\n",
+        "semantic/demo/objects.py": (
+            "import marivo.datasource as md\nimport marivo.semantic as ms\n"
+            "from ._names import TABLE\n"
+            "events = ms.entity(name='events', datasource=ms.ref.datasource('warehouse'), "
+            "source=md.table(TABLE))\n"
+        ),
+    }
+    paths = {
+        _write(tmp_path, relative, source).resolve(): source for relative, source in files.items()
+    }
+    result = load_project(tmp_path / "models" / "semantic")
+    assert result.status == "ready", result.errors
+    captured = {Path(name).resolve(): data for name, data in result.executed_sources}
+    assert captured == {path: source.encode() for path, source in paths.items()}
+    assert [name for name, _ in result.executed_sources] == sorted(
+        name for name, _ in result.executed_sources
+    )
+
+    _write(tmp_path, "semantic/demo/objects.py", "raise ValueError('broken')\n")
+    assert load_project(tmp_path / "models" / "semantic").executed_sources == ()

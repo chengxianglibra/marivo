@@ -134,6 +134,7 @@ class LoadResult:
     compiled_state: CompiledSemanticState | None = None
     filtered_models: tuple[str, ...] = ()
     datasource_irs: tuple[DatasourceIR, ...] = ()
+    executed_sources: tuple[tuple[str, bytes], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -626,7 +627,9 @@ def load_project(
         _ensure_package(module_prefix, root_spec.semantic_root)
         all_model_dirs.extend(_discover_model_dirs(root_spec.semantic_root))
 
-    datasource_result = load_models_datasources(datasource_roots)
+    # One capture records the exact executed bytes of datasource and semantic files.
+    sources = _ModelSources()
+    datasource_result = load_models_datasources(datasource_roots, sources.capture)
     errors.extend(
         _distinct_source_errors(
             tuple(_wrap_datasource_error(error) for error in datasource_result.errors)
@@ -643,7 +646,6 @@ def load_project(
         for root_spec, module_prefix in zip(root_specs, module_prefixes, strict=True)
     }
 
-    sources = _ModelSources()
     with _authored_imports(module_prefixes, sources.capture):
         for model_dir in model_dirs:
             semantic_root = model_dir.parent
@@ -704,4 +706,5 @@ def load_project(
         compiled_state=compiled_state,
         filtered_models=filtered_models_tuple,
         datasource_irs=tuple(datasource_irs),
+        executed_sources=sources.executed() if status != "errored" else (),
     )

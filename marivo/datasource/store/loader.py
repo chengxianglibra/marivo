@@ -15,6 +15,7 @@ from marivo._authoring.loading import (
     _execution_diagnostic,
     _new_module_prefix,
     _source_loading,
+    _SourceCapture,
 )
 from marivo._kernel.config import AUTHORED_DIR, DATASOURCES_DIR, PROJECT_MANIFEST
 from marivo.datasource.errors import (
@@ -49,16 +50,17 @@ def _execute_file(
     *,
     module_name: str,
     package_name: str,
+    capture: _SourceCapture | None = None,
 ) -> bool:
     token = _DATASOURCE_CTX.set(ctx)
     try:
-        spec = _authored_file_spec(module_name, filepath)
+        spec = _authored_file_spec(module_name, filepath, capture)
         if spec is None or spec.loader is None:
             raise ImportError(f"Could not create module spec for {filepath}")
         module = importlib_util.module_from_spec(spec)
         module.__package__ = package_name
         sys.modules[module_name] = module
-        with _source_loading(filepath), _authored_imports((package_name,)):
+        with _source_loading(filepath), _authored_imports((package_name,), capture):
             spec.loader.exec_module(module)
     except Exception as exc:
         diagnostic = _execution_diagnostic(exc, filepath)
@@ -107,14 +109,17 @@ def _load_directory_file(
     prefix: str,
     ctx: DatasourceLoaderContext,
     errors: list[Exception],
+    capture: _SourceCapture | None,
 ) -> None:
     module_name = f"{prefix}.{child.stem}"
     if module_name in sys.modules:
         return
-    _execute_file(child, ctx, errors, module_name=module_name, package_name=prefix)
+    _execute_file(child, ctx, errors, module_name=module_name, package_name=prefix, capture=capture)
 
 
-def _load_datasource_directory(root: Path) -> DatasourceLoadResult:
+def _load_datasource_directory(
+    root: Path, capture: _SourceCapture | None = None
+) -> DatasourceLoadResult:
     errors: list[Exception] = []
     if not root.exists():
         return DatasourceLoadResult(datasources=(), errors=())
@@ -172,7 +177,7 @@ def _load_datasource_directory(root: Path) -> DatasourceLoadResult:
     for child in sorted(root.iterdir()):
         if not child.is_file() or child.suffix != ".py" or child.name.startswith("."):
             continue
-        _load_directory_file(child, prefix, ctx, errors)
+        _load_directory_file(child, prefix, ctx, errors, capture)
 
     accepted: list[DatasourceIR] = []
     for datasource in ctx.pending_objects:
@@ -299,12 +304,18 @@ def _models_root_errors(roots: Sequence[Path]) -> tuple[DatasourceLoadError, ...
     return tuple(errors)
 
 
-def _load_models_datasources(roots: Sequence[Path]) -> DatasourceLoadResult:
-    """Collect declarations from model roots validated by ``_models_root_errors``."""
+def _load_models_datasources(
+    roots: Sequence[Path], capture: _SourceCapture | None = None
+) -> DatasourceLoadResult:
+    """Collect declarations from model roots validated by ``_models_root_errors``.
+
+    ``capture`` receives the exact bytes of every executed declaration file and
+    relative helper, the same bytes Python compiles.
+    """
     datasources: list[DatasourceIR] = []
     errors: list[Exception] = []
     for root in roots:
-        result = _load_datasource_directory(root / "datasources")
+        result = _load_datasource_directory(root / "datasources", capture)
         datasources.extend(result.datasources)
         errors.extend(result.errors)
     errors.extend(_duplicate_errors(datasources))

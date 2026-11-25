@@ -63,6 +63,10 @@ class _ModelSources:
         self._executed[filename] = data
         self._files.pop(filename, None)
 
+    def executed(self) -> tuple[tuple[str, bytes], ...]:
+        """Return every executed file and its exact bytes, ordered by path."""
+        return tuple(sorted(self._executed.items()))
+
     def captured(self, filename: str) -> _ModelSource | None:
         return self.get(filename) if filename in self._executed else None
 
