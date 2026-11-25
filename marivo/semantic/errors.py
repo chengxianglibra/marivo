@@ -172,6 +172,8 @@ class ErrorKind(StrEnum):
     BACKEND_FACTORY_REQUIRED = "backend_factory_required"
     INSPECT_SOURCE_REQUIRED = "inspect_source_required"
     PROJECT_NOT_LOADED = "project_not_loaded"
+    SEMANTIC_VERSION_NOT_FOUND = "semantic_version_not_found"
+    SEMANTIC_VERSION_CORRUPT = "semantic_version_corrupt"
     BINDING_CONTEXT_MISSING = "binding_context_missing"
     INVALID_BINDING_REF = "invalid_binding_ref"
     BINDING_ALIAS_NOT_DIRECT = "binding_alias_not_direct"

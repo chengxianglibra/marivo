@@ -233,6 +233,8 @@ _EXPECTED_RUNTIME_KINDS = {
     "backend_factory_required",
     "inspect_source_required",
     "project_not_loaded",
+    "semantic_version_corrupt",
+    "semantic_version_not_found",
     "binding_context_missing",
     "invalid_binding_ref",
     "binding_alias_not_direct",

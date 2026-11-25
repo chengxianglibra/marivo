@@ -180,7 +180,7 @@ def classify(
     if store_connection:
         return Origin("store", "analysis.materialization.store.SessionStore", "persistence")
     if version_connection:
-        return Origin("store", "semantic.versions", "persistence")
+        return Origin("store", "semantic.version_store", "persistence")
     for frame in stack:
         origin = _governed_origin(sql, frame)
         if origin is not None:
@@ -239,7 +239,7 @@ class DriverAudit:
         files = {frame.f_code.co_filename.replace("\\", "/") for frame in frames()}
         if any(path.endswith("/marivo/analysis/materialization/store.py") for path in files):
             self._store_connections.add(id(connection))
-        if any(path.endswith("/marivo/semantic/versions.py") for path in files):
+        if any(path.endswith("/marivo/semantic/version_store.py") for path in files):
             self._version_connections.add(id(connection))
 
     def observe(

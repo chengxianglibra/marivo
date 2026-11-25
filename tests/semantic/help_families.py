@@ -23,6 +23,7 @@ OUTPUT_FAMILIES = frozenset(
         "PreviewBatchResult",
         "PreviewResult",
         "ReadinessReport",
+        "SemanticVersionList",
         "SourceCheck",
         "NotNullSourceCheck",
         "AllowedValuesSourceCheck",

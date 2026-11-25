@@ -8,7 +8,7 @@ from pathlib import Path
 from marivo.semantic.catalog import (
     SemanticCatalog,
 )
-from marivo.semantic.errors import SemanticLoadFailed
+from marivo.semantic.errors import ErrorKind, SemanticLoadError, SemanticLoadFailed
 from marivo.semantic.reader import SemanticProject
 from marivo.telemetry import traced
 
@@ -18,6 +18,7 @@ def load(
     *,
     workspace_dir: str | Path | None = None,
     domains: str | Sequence[str] | None = None,
+    version: str | None = None,
 ) -> SemanticCatalog:
     """Load a semantic project and return a browseable SemanticCatalog.
 
@@ -39,6 +40,12 @@ def load(
             Include every domain required by the selected declarations.
             Filtered Relationship references may warn. Fields require their
             owning Entity, and Metrics require their dependencies in scope.
+        version: None loads the current workspace files. ``'v<seq>'`` or a
+            complete ``'sha256:'`` ID from ``ms.versions()`` loads that registered
+            version from its verified stored sources instead. A version fixes its
+            own domains, so ``domains`` must be omitted. The current project's
+            datasource credentials apply, and ``mo.load`` still reads the current
+            ``models/ontology.py``.
 
     Returns:
         SemanticCatalog on success.
@@ -68,7 +75,18 @@ def load(
     """
 
     project = SemanticProject(workspace_dir=workspace_dir)
-    result = project.load(domains=domains)
+    if version is not None:
+        if domains:
+            raise SemanticLoadError(
+                kind=ErrorKind.INVALID_PARAMETER,
+                message="ms.load(version=...) fixes its own domains; domains cannot be combined.",
+                expected="version without domains",
+                received=f"version={version!r}, domains={domains!r}",
+                hint="Remove domains from the call.",
+            )
+        result = project.load_version(version)
+    else:
+        result = project.load(domains=domains)
     if result.status == "errored":
         raise SemanticLoadFailed(result.errors)
     return project.catalog()

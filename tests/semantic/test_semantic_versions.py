@@ -8,10 +8,11 @@ import sys
 from collections.abc import Iterator
 from pathlib import Path
 
+import duckdb
 import pytest
 
 import marivo.semantic as ms
-from marivo.semantic.versions import list_versions, versions_dir
+from marivo.semantic.version_store import list_versions, versions_dir
 
 _DATASOURCE = "import marivo.datasource as md\nmd.duckdb(name='warehouse', path=':memory:')\n"
 _DOMAIN = "import marivo.semantic as ms\nms.domain(name='{name}', owner='Tester')\n"
@@ -143,3 +144,90 @@ def test_concurrent_processes_register_one_version(tmp_path: Path) -> None:
     assert len({stdout.strip() for stdout, _ in outputs}) == 1
     (record,) = list_versions(root)
     assert record.seq == 1
+
+
+def _definition_ids(catalog: ms.SemanticCatalog) -> dict[str, str]:
+    state = catalog._state
+    return {ref.key: state.definition_version(ref) for ref in catalog._index.refs}
+
+
+def test_loading_an_old_version_reproduces_its_definitions(tmp_path: Path) -> None:
+    root = _project(tmp_path)
+    original = ms.load(workspace_dir=root)
+    before = (original.definition_fingerprint, _definition_ids(original))
+    objects = root / "models" / "semantic" / "sales" / "objects.py"
+    objects.write_text(
+        objects.read_text()
+        + "orders = ms.entity(name='orders', datasource=ms.ref.datasource('warehouse'), "
+        "source=md.table('orders'))\n"
+    )
+    current = ms.load(workspace_dir=root)
+    assert current.version != original.version
+    assert "entity:sales.orders" in {ref.key for ref in current._index.refs}
+    for selector in ("v1", original.version):
+        restored = ms.load(workspace_dir=root, version=selector)
+        assert restored.version == original.version
+        assert (restored.definition_fingerprint, _definition_ids(restored)) == before
+    listed = ms.versions(workspace_dir=root)
+    assert [item.label for item in listed.items] == ["v2", "v1"]
+    assert listed.items[0].parent == original.version
+    assert "v1" in listed.render(max_output_bytes=None)
+
+
+def test_damaged_store_fails_without_reading_workspace_files(tmp_path: Path) -> None:
+    root = _project(tmp_path)
+    original = ms.load(workspace_dir=root).version
+    (root / "models" / "semantic" / "sales" / "objects.py").write_text("raise RuntimeError\n")
+    blob = next(path for path in (versions_dir(root) / "objects").rglob("*") if path.is_file())
+    blob.write_bytes(b"not zlib")
+    with pytest.raises(ms.errors.SemanticLoadError) as caught:
+        ms.load(workspace_dir=root, version=original)
+    assert caught.value.kind == "semantic_version_corrupt"
+    assert caught.value.repair is not None and "backup" in caught.value.repair.action
+
+
+def test_unknown_versions_and_domain_filters_are_rejected(tmp_path: Path) -> None:
+    root = _project(tmp_path)
+    ms.load(workspace_dir=root)
+    for selector in ("v9", "sha256:" + "0" * 64, "sha256:abc", "latest"):
+        with pytest.raises(ms.errors.SemanticLoadError) as caught:
+            ms.load(workspace_dir=root, version=selector)
+        assert caught.value.kind == "semantic_version_not_found"
+        assert caught.value.repair is not None
+        assert "ms.versions()" in caught.value.repair.action
+    with pytest.raises(ms.errors.SemanticLoadError, match="domains cannot be combined"):
+        ms.load(workspace_dir=root, version="v1", domains=["sales"])
+
+
+def test_listing_versions_never_creates_project_state(tmp_path: Path) -> None:
+    (tmp_path / "marivo.toml").write_text('[project]\nname = "empty"\n')
+    listed = ms.versions(workspace_dir=tmp_path)
+    assert listed.items == ()
+    assert "none registered" in listed.render(max_output_bytes=None)
+    assert not (tmp_path / ".marivo").exists()
+
+
+def test_versioned_load_keeps_a_relative_duckdb_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _project(tmp_path)
+    (root / "models" / "datasources" / "warehouse.py").write_text(
+        "import marivo.datasource as md\nmd.duckdb(name='warehouse', path='warehouse.duckdb')\n"
+    )
+    with duckdb.connect(str(root / "warehouse.duckdb")) as connection:  # noqa: TID251
+        connection.execute("CREATE TABLE events (id INTEGER, amount INTEGER)")
+        connection.execute("INSERT INTO events VALUES (1, 5), (2, 7)")
+    original = ms.load(workspace_dir=root).version
+    # A restored version resolves the relative path exactly as the current files do.
+    for cwd in (root, tmp_path):
+        monkeypatch.chdir(cwd)
+        statuses = []
+        for catalog in (
+            ms.load(workspace_dir=root),
+            ms.load(workspace_dir=root, version=original),
+        ):
+            report = catalog.validate([catalog.get("entity:sales.events")])
+            statuses.append((report.status, tuple(check.status for check in report.checks)))
+        assert statuses[0] == statuses[1]
+        if cwd == root:
+            assert statuses[0] == ("current", ("current", "current"))

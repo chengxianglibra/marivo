@@ -40,7 +40,14 @@ from marivo.semantic.readiness import (
 )
 from marivo.semantic.runtime_check.materializer import EntityRuntimeMetadata
 from marivo.semantic.static_check.registry import Registry
-from marivo.semantic.versions import register, root_label, snapshot_sources
+from marivo.semantic.version_store import (
+    VersionStoreError,
+    checkout,
+    register,
+    resolve,
+    root_label,
+    snapshot_sources,
+)
 
 __all__ = [
     "ReadinessInputSummary",
@@ -181,6 +188,82 @@ class SemanticProject:
         self._datasource_irs = result.datasource_irs
         if result.status == "ready" and result.compiled_state is not None:
             self._record_version(models_roots, result)
+        return result
+
+    def load_version(self, version: str) -> LoadResult:
+        """Load one registered version from its restored sources, never the workspace."""
+        try:
+            record = resolve(self._workspace_dir, version)
+            roots = checkout(self._workspace_dir, record)
+        except VersionStoreError as error:
+            _raise(
+                ErrorKind.SEMANTIC_VERSION_CORRUPT
+                if error.reason == "corrupt"
+                else ErrorKind.SEMANTIC_VERSION_NOT_FOUND,
+                f"Semantic version {version!r} cannot be loaded: {error.detail}",
+                cls=SemanticLoadError,
+                refs=(version,),
+            )
+        self._status = "unloaded"
+        self._registry = None
+        self._expression_sidecar = None
+        self._compiled_state = None
+        self._runtime_metadata = {}
+        self._datasource_irs = ()
+        self._version = None
+        self._version_seq = None
+        self._filtered_domains = record.manifest.domains
+        result = load_project(
+            self._semantic_root,
+            models=record.manifest.domains or None,
+            models_roots=roots,
+            project_root=self._workspace_dir,
+        )
+        errors = result.errors
+        if result.status == "ready":
+            snapshot = snapshot_sources(
+                roots=roots,
+                labels=record.manifest.roots,
+                domains=record.manifest.domains,
+                executed=result.executed_sources,
+            )
+            if snapshot.manifest.version_id != record.version_id:
+                errors = (
+                    SemanticLoadError(
+                        kind=ErrorKind.SEMANTIC_VERSION_CORRUPT,
+                        message=(
+                            f"Restored sources of {record.version_id} loaded as "
+                            f"{snapshot.manifest.version_id}; the version store is inconsistent."
+                        ),
+                        refs=(record.version_id,),
+                    ),
+                )
+        if errors:
+            if result.status == "errored":
+                errors = (
+                    *errors,
+                    SemanticLoadError(
+                        kind=ErrorKind.SEMANTIC_VERSION_NOT_FOUND,
+                        message=(
+                            f"Semantic version v{record.seq} ({record.version_id}) was first "
+                            f"registered with Marivo {record.marivo_version} and does not load "
+                            "with this installation."
+                        ),
+                        refs=(record.version_id,),
+                        hint="Load the current workspace with ms.load() and start a new Session.",
+                    ),
+                )
+            result = LoadResult(status="errored", errors=tuple(errors), warnings=result.warnings)
+        self._status = result.status
+        self._errors = result.errors
+        self._warnings = result.warnings
+        self._registry = result.registry
+        self._expression_sidecar = result.expression_sidecar
+        self._compiled_state = result.compiled_state
+        self._datasource_irs = result.datasource_irs
+        if result.status == "ready":
+            self._version = record.version_id
+            self._version_seq = record.seq
         return result
 
     def _record_version(self, models_roots: Sequence[Path], result: LoadResult) -> None:

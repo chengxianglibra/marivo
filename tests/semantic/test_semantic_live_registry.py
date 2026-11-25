@@ -375,6 +375,8 @@ def test_every_registry_repair_routes_to_a_public_exact_target() -> None:
         "invalid_filter": "semantic.metric.where",
         "filter_value_runtime_incompatible": "semantic.metric.where",
         "invalid_project": "semantic.load",
+        "semantic_version_corrupt": "semantic.load",
+        "semantic_version_not_found": "semantic.versions",
         "domain_file_missing": "semantic.domain",
         "domain_file_mismatch": "semantic.domain.define",
         "entity_constructor_as_decorator": "semantic.entity.define",

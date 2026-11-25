@@ -45,6 +45,22 @@ register one row. A project without authored files gains no state. When the
 store cannot be written the Catalog is still returned with its version, and a
 `semantic_version_unregistered` warning is recorded and emitted.
 
+`ms.versions(workspace_dir=...)` lists registered versions newest first as a
+`SemanticVersionList` of `SemanticVersion` items (label `v<seq>`, ID, parent,
+roots, domains, first-seen time, Marivo version, file and object counts); it reads
+only the store and never creates `.marivo/`. `ms.load(version=...)` accepts a
+listed `v<seq>` label or complete `sha256:` ID, rejects prefixes and a combined
+`domains`, verifies every blob hash, restores the files under
+`checkouts/<id>/` (reusing a complete restore) and loads them with the current
+project root, so the current datasource credential configuration applies.
+Recomputing the manifest must reproduce the requested ID. It never falls back to
+workspace files: an unknown version raises `semantic_version_not_found`, a damaged
+store `semantic_version_corrupt`, and a version the installed Marivo cannot load
+keeps the original diagnostics plus the Marivo version that first registered it.
+Relative datasource paths such as a DuckDB file resolve against the working
+directory exactly as they do for workspace loads. `mo.load` still reads the
+current `models/ontology.py`.
+
 Loading is strict. Any datasource or semantic declaration failure raises
 `SemanticLoadFailed` with every collected diagnostic, and no Catalog is
 returned; there is no partial Catalog. Fix the reported files and load again.

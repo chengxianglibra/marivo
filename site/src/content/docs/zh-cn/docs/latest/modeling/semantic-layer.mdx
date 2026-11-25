@@ -40,6 +40,9 @@ def revenue():
 相同文件在任何目录得到相同 ID；任何修改（包括只改注释）都会得到新 ID。`models/ontology.py`
 不计入版本。
 
+用 `ms.versions().show()` 列出已登记版本，用 `ms.load(version="v3")` 或完整 `sha256:` ID
+加载其中一个。按版本加载使用保存的文件而不是当前工作区，并沿用该版本自己的 domain 范围。
+
 加载是严格的。任一 datasource 或语义声明失败时，`ms.load()` 抛出
 `SemanticLoadFailed` 并附带全部诊断，不返回 Catalog。修复报告的文件后重新加载。
 

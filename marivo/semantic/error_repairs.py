@@ -221,6 +221,31 @@ _ROWS = (
     ),
 )
 
+_VERSION_ROWS = (
+    SemanticRepairContract(
+        error_kind="semantic_version_not_found",
+        kind="inspect",
+        help_target=_target("versions"),
+        action=(
+            "List registered versions with ms.versions() and pass one listed v<seq> or "
+            "complete sha256: ID to ms.load(version=...)."
+        ),
+        snippet="ms.versions().show()",
+        preserves_evidence=True,
+    ),
+    SemanticRepairContract(
+        error_kind="semantic_version_corrupt",
+        kind="environment",
+        help_target=_target("load"),
+        action=(
+            "The version store no longer matches its recorded hashes. Restore "
+            ".marivo/semantic/versions/ from a backup, or load the current workspace with "
+            "ms.load() and continue in a new Session."
+        ),
+        preserves_evidence=True,
+    ),
+)
+
 ERROR_REPAIRS: Mapping[str, SemanticRepairContract] = MappingProxyType(
-    {row.error_kind: row for row in _ROWS}
+    {row.error_kind: row for row in (*_ROWS, *_VERSION_ROWS)}
 )

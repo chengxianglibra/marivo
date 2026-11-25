@@ -200,6 +200,11 @@ def _navigation_descriptors(
                     "Choose a typed lookup symbol when authoring a declaration or parameter.",
                 ),
                 route(
+                    "list or load registered versions",
+                    "versions",
+                    "List versions each strict load registered; pass one to ms.load(version=...).",
+                ),
+                route(
                     "current catalog contract",
                     "SemanticCatalog",
                     "Inspect search, get and explicit validation methods.",

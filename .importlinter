@@ -260,6 +260,7 @@ protected_modules =
     marivo.semantic.static_check
     marivo.semantic.time_format
     marivo.semantic.unit_algebra
+    marivo.semantic.version_store
     marivo.semantic.versions
 allowed_importers =
     marivo.semantic

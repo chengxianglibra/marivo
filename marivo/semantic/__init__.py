@@ -121,6 +121,7 @@ from marivo.semantic.runtime_check.source_checks import (
     SourceCheck,
     source_check,
 )
+from marivo.semantic.versions import SemanticVersion, SemanticVersionList, versions
 
 __all__ = [
     "CatalogFilters",
@@ -152,6 +153,8 @@ __all__ = [
     "SemanticCatalog",
     "SemanticKind",
     "SemanticObject",
+    "SemanticVersion",
+    "SemanticVersionList",
     "SourceCheck",
     "TimeDimension",
     "ValidationReport",
@@ -184,4 +187,5 @@ __all__ = [
     "timestamp",
     "typing",
     "validity",
+    "versions",
 ]

@@ -188,6 +188,11 @@ _PARAMETERS: dict[str, tuple[str, str, tuple[LiveHelpTarget, ...]]] = {
         "Exact workspace root; None resolves MARIVO_PROJECT_ROOT, nearest ancestor manifest, then cwd. Empty projects are valid.",
         (),
     ),
+    "version": (
+        "Text",
+        "None loads current workspace files. Pass a listed v<seq> label or complete sha256: ID to load that registered version from its verified stored sources; omit domains, which the version fixes. Current credentials apply; mo.load reads the current ontology.py.",
+        (),
+    ),
     "domains": (
         "Text",
         "None or an empty sequence loads all domains. Include every required dependency domain when selecting a scope.",
@@ -226,7 +231,8 @@ _PARAMETERS: dict[str, tuple[str, str, tuple[LiveHelpTarget, ...]]] = {
 }
 
 _EXTRAS: dict[str, tuple[str, ...]] = {
-    "load": ("workspace_dir", "domains"),
+    "load": ("workspace_dir", "domains", "version"),
+    "versions": ("workspace_dir",),
     "snapshot": ("timezone",),
     "validity": ("interval", "open_end"),
     "domain": ("default", "ai_context"),

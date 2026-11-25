@@ -54,6 +54,7 @@ from marivo.semantic.runtime_check.results import (
     ValidationReport,
 )
 from marivo.semantic.runtime_check.source_checks import SourceCheckNamespace
+from marivo.semantic.versions import SemanticVersion, SemanticVersionList
 
 show_render = ("show", "render")
 _SHARED_DISPLAY = {
@@ -320,6 +321,37 @@ TYPE_CONTRACTS: Mapping[type, TypeContractSpec] = MappingProxyType(
                 ("preview_many",),
                 properties=("status", "refs", "results"),
                 methods=("show", "render"),
+            ),
+            add(
+                SemanticVersionList,
+                "SemanticVersionList",
+                ("versions",),
+                properties=("items",),
+                methods=("show", "render"),
+                guidance=(
+                    "items holds every registered version newest first; display shows the newest 20 and the total.",
+                ),
+            ),
+            add(
+                SemanticVersion,
+                "SemanticVersion",
+                ("SemanticVersionList",),
+                properties=(
+                    "id",
+                    "seq",
+                    "parent",
+                    "roots",
+                    "domains",
+                    "first_seen_at",
+                    "marivo_version",
+                    "file_count",
+                    "object_count",
+                    "label",
+                ),
+                methods=("show", "render"),
+                guidance=(
+                    "label (v<seq>) is local to this project's store; id is the portable identity. Pass either to ms.load(version=...).",
+                ),
             ),
             add(
                 ReadinessReport,

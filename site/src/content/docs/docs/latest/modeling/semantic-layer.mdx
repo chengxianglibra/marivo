@@ -44,6 +44,10 @@ its domain filter, and the load records it under `.marivo/semantic/versions/`.
 The same files give the same ID in any directory; any edit, including a comment,
 gives a new one. `models/ontology.py` is not part of the version.
 
+List registered versions with `ms.versions().show()` and load one with
+`ms.load(version="v3")` or its full `sha256:` ID. A versioned load uses the stored
+files, never the current workspace, and fixes its own domains.
+
 Loading is strict. When any datasource or semantic declaration fails,
 `ms.load()` raises `SemanticLoadFailed` with every collected diagnostic and
 returns no Catalog. Fix the reported files, then load again.

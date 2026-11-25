@@ -62,6 +62,9 @@ SEMANTIC_PUBLIC = {
     "timestamp",
     "typing",
     "validity",
+    "SemanticVersion",
+    "SemanticVersionList",
+    "versions",
 }
 
 ANALYSIS_PUBLIC = (

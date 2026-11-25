@@ -116,5 +116,16 @@ SPECS: tuple[AuthoringCapability, ...] = (
         ),
         example="catalog = ms.load()\ncatalog.show()",
     ),
+    _capability(
+        "versions",
+        "marivo.semantic.versions.versions",
+        "List registered semantic versions of a project, newest first. Each strict ms.load() registers the exact executed datasource and semantic files with their domain filter; equal files and scope share one version.",
+        output="SemanticVersionList",
+        effects=_LOCAL,
+        preconditions=(
+            "Reads .marivo/semantic/versions/ only and never creates it. Pass an item's label or id to ms.load(version=...).",
+        ),
+        example="ms.versions().show()",
+    ),
     *_ref_factory_capabilities(),
 )
