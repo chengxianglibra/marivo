@@ -367,6 +367,7 @@ def _frame_schemas() -> dict[str, JsonObject]:
             **frame_summary,
             lineage=ref(FrameLineage.__name__),
             source_reads=arr(ref(FrameSourceRead.__name__)),
+            semantic_version=nullable(STRING),
             data=record(
                 layout=layout,
                 coordinates=mapping(arr(ref("ScalarValue"))),
@@ -395,6 +396,7 @@ def _frame_schemas() -> dict[str, JsonObject]:
             **frame_summary,
             lineage=ref(FrameLineage.__name__),
             source_reads=arr(ref(FrameSourceRead.__name__)),
+            semantic_version=nullable(STRING),
             data=record(
                 layout=layout,
                 coordinates=mapping(arr(ref("ScalarValue"))),
@@ -579,6 +581,7 @@ def _schemas() -> dict[str, JsonObject]:
             "created_at",
             "updated_at",
             "artifact_count",
+            "semantic_version",
         ]
     }
     return {
@@ -594,6 +597,7 @@ def _schemas() -> dict[str, JsonObject]:
             catalog=record(
                 loaded=BOOL,
                 loaded_at=nullable(DATETIME),
+                version=nullable(STRING),
                 search=record(
                     mode={"type": "string", "const": "vector"},
                     state={"enum": ["building", "ready", "failed"]},

@@ -476,7 +476,7 @@ def test_current_store_contains_no_record_collections(tmp_path: Path) -> None:
                 "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
             )
         }
-        assert connection.execute("PRAGMA user_version").fetchone()[0] == 28
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 29
     assert names == {
         "sessions",
         "analysis_action_runs",

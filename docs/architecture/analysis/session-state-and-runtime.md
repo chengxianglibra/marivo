@@ -97,6 +97,18 @@ Concurrent creators share the unique-name transaction; a losing creator follows
 the same configuration checks and recovery path. An active writer still rejects
 recovery. `get_or_create` is the sole name-based acquisition entry point.
 
+A Session pins one semantic version. Its first Catalog load runs a strict load of
+the saved domains, requires that version to be registered, and records its ID in
+the `sessions` row once; `session.semantic_version` reads it from the record
+without loading a Catalog, and is None before any Catalog load or when the project
+has no authored files. Every later Catalog load of that Session, including after
+`resume` or a name-based `get_or_create`, calls `ms.load(version=<pinned>)` and
+never reads workspace files, so later semantic edits take effect only in a new
+Session. A missing or damaged version fails that Catalog load with its structured
+repair and does not fall back to the workspace; `persisted_frame` and its reads
+do not need the Catalog and keep working. Session summaries, inspection, Frame
+show and fixed-result HTTP reads report the pinned version.
+
 `mv.session.resume(session_id)` opens only that exact existing identity and performs
 necessary recovery under the writer guard. `recent()` is bounded read-only
 name/ID discovery; `inspect(session_id)` is exact-ID read-only inspection, returning
@@ -207,7 +219,7 @@ support markers and ordered witness components.
 
 ## Store generation and data layout
 
-Store 28 is under `<project_root>/.marivo/analysis/generations/v28/`. One closed
+Store 29 is under `<project_root>/.marivo/analysis/generations/v29/`. One closed
 `marivo.frame_output/v17` protocol stores values, complete axes, independent presence, typed
 frozen interval/calendar/map attachments, receipts and result metadata. It stores no executable
 Python class path, source/Metric graph or hidden components. All analysis
@@ -407,7 +419,7 @@ current-data export usable while full consumers fail. Cards show only count,
 bounded origins and the getter pointer, never full parents/coordinate rows.
 
 All Frames use `marivo.frame_output/v17` and `frame.v17` under
-`.marivo/analysis/generations/v28/`. Method files share the existing data receipt,
+`.marivo/analysis/generations/v29/`. Method files share the existing data receipt,
 atomic publication/readback and unknown-commit reconciliation. A saved derivative
 owns its exact inherited payloads; deleting the original Artifact does not force
 an origin lookup or source/calendar rebuild. Origin explains the original total,
@@ -535,7 +547,7 @@ owns isolated export.
 
 Completed result metadata includes immutable, non-executable semantic column
 lineage and current-result interpretation. Pending Frames derive facts from explicit inputs and
-operation bindings; compute, publication and cold recovery preserve them. Store 28 / output v17
+operation bindings; compute, publication and cold recovery preserve them. Store 29 / output v17
 requires the complete value/axis/presence directories, fixed selections, typed value contexts,
 alignment/comparison/decomposition relations and their captured identities. Missing or
 invalid saved lineage is an integrity failure, rather than empty lineage. A saved

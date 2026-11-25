@@ -155,7 +155,7 @@ def _catalog(root: Path, output: BinaryIO, maximum: int) -> None:
             raise _CatalogTooLargeError
         output.write(chunk)
 
-    write('{"entries":[')
+    write('{"version":' + json.dumps(catalog.version) + ',"entries":[')
     for index, entry in enumerate(iter_catalog_entries(catalog)):
         detail = _detail(entry, root)
         related: JsonObject = {}

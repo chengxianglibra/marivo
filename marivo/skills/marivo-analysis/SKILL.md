@@ -162,8 +162,9 @@ Choose disclosure for the current gap:
   and effects before evaluation.
 - Unknown identity: search or browse bounded Catalog candidates and compare their
   complete business definitions and restrictions. Preserve canonical identities
-  across calls. Assess changed definitions against the current question without
-  assuming earlier results were recalculated; focused Help owns lookup and
+  across calls. Definitions are fixed within a Session; when comparing across
+  Sessions, assess changed definitions against the current question without
+  assuming earlier results were recalculated. Focused Help owns lookup and
   binding mechanics.
 - Missing syntax or precondition: read the exact callable Help.
 - Missing captured facts: read Population/AnalysisFrame `.show()`; use `frame.output_names`
@@ -234,12 +235,15 @@ what is missing, why it matters, and that it should be persisted through
 business choices in the handoff. A question-scoped expression is not a persisted
 semantic definition; do not silently promote it to organizational truth.
 
-Hand reusable authoring or repair to `marivo-semantic`, reusing existing scope
-and authorization. Ask only for material unresolved business meaning or missing
-execution scope. A blocking gap pauses only the affected branch; a future reuse
-recommendation need not block a valid question-scoped calculation. After the
-handoff, resume with the returned analysis-ready inputs without restarting
-unaffected work. Keep unpersisted definitions visible in the final answer.
+Do not change semantics during an analysis. A Session analyzes one pinned
+semantic version, so fill a gap with a question-scoped expression or `md.raw_sql`
+and disclose it in the answer. After the analysis is complete, hand reusable
+authoring or repair to `marivo-semantic`, reusing existing scope and
+authorization; new semantics take effect in a new Session. Ask only for material
+unresolved business meaning or missing execution scope. A blocking gap pauses
+only the affected branch; a future reuse recommendation need not block a valid
+question-scoped calculation. Keep unpersisted definitions visible in the final
+answer.
 
 ### Typed computation and terminal exits
 
@@ -250,7 +254,7 @@ the public contract cannot produce its required evidence. Do not bypass it with
 direct Ibis, DuckDB, pandas readers, backend handles, ad hoc SQL, or uploads.
 
 Before exporting, identify whether requested typed work remains and read
-`marivo help analysis.analysis_frame.to_pandas` for the export boundary. Continue
+`marivo help analysis.analysis_frame.read_page` for the export boundary. Continue
 supported work from retained Frames. When original contributions or new
 attributes are needed, use `marivo help analysis.analysis_frame.attribute` to
 check the current input requirements. If the retained result cannot support
@@ -266,8 +270,8 @@ Frame as evidence, and do not treat exported or externally calculated values
 as a substitute for governed inputs.
 
 Use `md.raw_sql(...)` only for a concrete source-specific question public
-inspection cannot answer, or provisional terminal analysis when typed inputs
-cannot be established. Read `marivo help datasource.raw_sql`, preserve access
+inspection cannot answer, provisional terminal analysis when typed inputs
+cannot be established, or a semantic gap found during analysis. Read `marivo help datasource.raw_sql`, preserve access
 budgets, and disclose scope, truncation, and semantic gaps. Raw SQL cannot replace
 available governed definitions or settle missing business meaning. Keep its
 provisional results separate from canonical Frame results.
@@ -275,7 +279,10 @@ provisional results separate from canonical Frame results.
 ### Evidence continuity
 
 Use one question-scoped Session and retain its exact identity and the identities
-of saved Frames needed across rounds. Keep these available to subsequent execution;
+of saved Frames needed across rounds. A Session pins the semantic version of its
+first Catalog load; resume and `get_or_create` reuse that version and never see
+later workspace edits. Start a new Session when the question needs new semantics;
+its Frames cannot be compared with the old Session's. Keep these available to subsequent execution;
 a description of earlier results or an implicit latest result is insufficient.
 Use the existing Store and public recovery surface for saved data.
 

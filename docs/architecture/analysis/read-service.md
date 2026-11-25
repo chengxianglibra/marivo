@@ -295,6 +295,14 @@ old Catalog cursors. Loads continue after a client disconnect until the load
 deadline; shutdown cancels an active worker. Response size and time limits also
 bound Catalog loading. Reload never changes saved Frames or DataFrames.
 
+### Semantic versions
+
+The Catalog snapshot key is its semantic version ID, so reloading unchanged
+sources keeps the same key. `GET /v2/info` reports it as `catalog.version`
+(null before the first load). Session summaries and AnalysisFrame reads, complete
+or paged, include the owning Session's pinned `semantic_version`, or null when
+that Session never loaded a Catalog.
+
 ### Batch details and Help
 
 `POST /v2/semantic/objects/batch` accepts `{"ids": [...]}` with 1 through 16

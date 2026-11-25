@@ -42,9 +42,14 @@ from marivo.analysis.model.frame_contracts import frame_local
 from marivo.analysis.model.time_grid import exact_instant
 from marivo.analysis.session._lazy_frames import persisted_frames
 from marivo.analysis.session._lazy_history import inspect
-from marivo.analysis.session._lazy_sources import _field_input, _predicate_input, make_source_owner
+from marivo.analysis.session._lazy_sources import (
+    _field_input,
+    _predicate_input,
+    make_source_owner,
+    pinned_catalog,
+)
 from marivo.datasource.spi import bind_resolver, check_binding
-from marivo.semantic import Entity, RowExpression, SemanticCatalog, load
+from marivo.semantic import Entity, RowExpression, SemanticCatalog
 from marivo.semantic.spi import (
     DimensionExpression,
     FieldExpression,
@@ -100,7 +105,7 @@ class Session:
                 config = self._runtime.connection_config
                 check_binding(config.resolver)
                 with bind_resolver(config.resolver):
-                    catalog = load(workspace_dir=self.project_root, domains=self._record().domains)
+                    catalog = pinned_catalog(self._runtime, self.project_root)
 
                 sources = self._runtime.sources(make_source_owner, catalog)
                 self._catalog_value = catalog
@@ -133,6 +138,22 @@ class Session:
     def question(self) -> str | None:
         """Return the current persisted investigation question."""
         return self._record().question
+
+    @property
+    def semantic_version(self) -> str | None:
+        """Return the semantic version pinned by this Session's first Catalog load.
+
+        Returns:
+            The ``sha256:`` version ID, or None before any Catalog load.
+
+        Example:
+            ``session.semantic_version``.
+
+        Constraints:
+            Reads the Session record only; no Catalog, credential or source access.
+            Resume and get_or_create reload this version, not current workspace files.
+        """
+        return self._record().semantic_version
 
     @property
     def project_root(self) -> Path:

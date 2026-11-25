@@ -38,7 +38,8 @@ CREATE TABLE sessions (
  report_timezone_resolution TEXT NOT NULL CHECK(report_timezone_resolution IN ('iana','fixed_offset')),
  report_timezone_origin TEXT NOT NULL CHECK(report_timezone_origin IN ('explicit','system')),
  created_at TEXT NOT NULL CHECK(length(created_at)>0), updated_at TEXT NOT NULL CHECK(length(updated_at)>0),
- domains_payload TEXT
+ domains_payload TEXT,
+ semantic_version TEXT CHECK(semantic_version IS NULL OR semantic_version GLOB 'sha256:*')
 );
 CREATE TABLE analysis_action_runs (
  run_ref TEXT PRIMARY KEY NOT NULL CHECK(length(run_ref)>0),
@@ -84,7 +85,7 @@ CREATE INDEX artifact_recency ON dataset_artifacts(session_ref,committed_at,arti
 """
 
 
-def _generation_error(version: object, expected: int = 28) -> IntegrityError:
+def _generation_error(version: object, expected: int = 29) -> IntegrityError:
     return IntegrityError(
         expected=f"an existing complete Session Store with user_version={expected}",
         received=f"Session Store user_version={version}",
@@ -114,7 +115,7 @@ def _enable_wal(conn: sqlite3.Connection) -> None:
             time.sleep(0.01)
         else:
             if mode != "wal":
-                raise invalid("Store 28 requires WAL durability")
+                raise invalid("Store 29 requires WAL durability")
             return
 
 
@@ -127,11 +128,11 @@ class SessionStore:
 
     @classmethod
     def open_existing(cls, project_root: str | Path) -> SessionStore:
-        """Open an existing complete Store 28 without initializing state."""
+        """Open an existing complete Store 29 without initializing state."""
         try:
             return cls(project_root, existing_only=True)
         except (sqlite3.Error, OSError):
-            raise invalid("selected Store 28 is unavailable") from None
+            raise invalid("selected Store 29 is unavailable") from None
 
     @classmethod
     def find_existing(cls, project_root: Path) -> SessionStore | None:
@@ -210,11 +211,11 @@ class SessionStore:
                 with self.db_path.open("rb") as source:
                     wal_header = source.read(20)[18:20]
                 if wal_header != b"\x02\x02":
-                    raise invalid("Store 28 requires WAL durability")
+                    raise invalid("Store 29 requires WAL durability")
             else:
                 journal: object = read.execute("PRAGMA journal_mode").fetchone()[0]
                 if journal != "wal":
-                    raise invalid("Store 28 requires WAL durability")
+                    raise invalid("Store 29 requires WAL durability")
         finally:
             read.close()
 
@@ -327,6 +328,7 @@ class SessionStore:
             _text(row, "created_at"),
             _text(row, "updated_at"),
             domains,
+            _optional(row, "semantic_version"),
         )
 
     def session(self, session_ref: str) -> SessionRecord | None:
@@ -373,7 +375,7 @@ class SessionStore:
             ref = session_ref or "sess_" + secrets.token_hex(12)
             now = _now()
             conn.execute(
-                "INSERT INTO sessions VALUES(?,?,?,?,?,?,?,?,?)",
+                "INSERT INTO sessions VALUES(?,?,?,?,?,?,?,?,?,?)",
                 (
                     ref,
                     name,
@@ -384,6 +386,7 @@ class SessionStore:
                     now,
                     now,
                     None if domains is None else canonical_json(domains),
+                    None,
                 ),
             )
             row = _one(conn, "SELECT * FROM sessions WHERE session_ref=?", (ref,))
@@ -391,6 +394,37 @@ class SessionStore:
                 raise invalid("created Session is absent")
             result = self.decode_session(row)
         return result
+
+    def semantic_version(self, session_ref: str) -> str | None:
+        """Read only a Session's pinned semantic version, without decoding the record."""
+        with self.read_transaction() as conn:
+            row = _one(
+                conn, "SELECT semantic_version FROM sessions WHERE session_ref=?", (session_ref,)
+            )
+            return None if row is None else _optional(row, "semantic_version")
+
+    def pin_semantic_version(self, session_ref: str, version: str) -> str:
+        """Record a Session's semantic version once and return the pinned value.
+
+        A compare-and-set on one write-once column: it needs no writer guard, and a
+        concurrent first pin wins for every caller. updated_at is unchanged because
+        no analysis state changes.
+        """
+        with self.write_transaction() as conn:
+            conn.execute(
+                "UPDATE sessions SET semantic_version=? "
+                "WHERE session_ref=? AND semantic_version IS NULL",
+                (version, session_ref),
+            )
+            row = _one(
+                conn, "SELECT semantic_version FROM sessions WHERE session_ref=?", (session_ref,)
+            )
+            if row is None:
+                raise invalid("pinned Session is absent")
+            pinned = _optional(row, "semantic_version")
+            if pinned is None:
+                raise invalid("Session semantic version was not recorded")
+            return pinned
 
     def resource_run(self, run_ref: str) -> TerminalRun | None:
         with self.read_transaction() as conn:

@@ -9,7 +9,8 @@ description: Use for Marivo datasource setup and reusable semantic authoring or 
 
 Use this skill to define datasources and reusable semantic objects that Marivo
 analysis can reference safely. Enter when a business question needs new or
-changed governed meaning, or when `marivo-analysis` identifies a reusable gap.
+changed governed meaning, or when `marivo-analysis` identifies a reusable gap;
+persistence triggered by analysis happens after that analysis is complete.
 Keep question-specific calculations and presentation logic in analysis.
 
 `marivo help authoring` selects the owning surface; focused Help owns constructors,
@@ -166,9 +167,10 @@ Leave authoring when its selected exit is satisfied. For analysis handoff, pass
 the exact requested objects, their established business meaning, checks and
 remaining limitations to `marivo-analysis`. Distinguish the requested definitions
 from the report's `analysis_ready_inputs`; dependency readiness alone is not
-execution proof. Resume the original question without restarting unaffected
-work. The analysis workflow owns subsequent computation, retained-result reuse
-and any explicit request for new source facts.
+execution proof. New semantics take effect in a new Session; the original
+Session keeps its pinned semantic version and its results stay valid for it.
+The analysis workflow owns subsequent computation, retained-result reuse and any
+explicit request for new source facts.
 
 For authoring-only work, report the slice, evidence and scope, material business
 authority, checks performed, their outcomes, exact roots, and remaining risks.

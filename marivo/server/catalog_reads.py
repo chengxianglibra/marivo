@@ -14,7 +14,6 @@ from pathlib import Path
 from threading import Event
 from time import monotonic
 from typing import Literal, TypedDict, cast
-from uuid import uuid4
 
 from marivo.semantic.spi import SearchDocument
 from marivo.server import granite_search
@@ -217,6 +216,7 @@ class CatalogReads:
         return {
             "loaded": current is not None,
             "loaded_at": current.loaded_at if current else None,
+            "version": current.key if current else None,
             "search": {
                 "mode": "vector",
                 "state": state,
@@ -275,8 +275,11 @@ class CatalogReads:
             self._build_vector_index, self._granite_model, documents, deadline
         )
         index_build_ms = (monotonic() - build_started) * 1_000
+        version = payload.get("version")
+        if not isinstance(version, str) or not version.startswith("sha256:"):
+            raise _load_error()
         snapshot = CatalogSnapshot(
-            uuid4().hex,
+            version,
             datetime.now(timezone.utc).isoformat(),
             {str(entry["detail"]["id"]): entry for entry in entries},
             documents,

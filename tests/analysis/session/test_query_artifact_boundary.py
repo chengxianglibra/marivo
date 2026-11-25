@@ -249,7 +249,7 @@ def test_session_reopen_remains_same_generation(
     resumed = mv.session.resume(first.id)
     named = mv.session.resume(first.id)
     assert resumed.id == named.id == first.id
-    assert MaterializationLayout(tmp_path).generation == 28
+    assert MaterializationLayout(tmp_path).generation == 29
     assert terminal_runs(resumed) == ()
 
 

@@ -11,6 +11,7 @@ from pathlib import Path
 import duckdb
 import pytest
 
+import marivo.analysis as mv
 import marivo.semantic as ms
 from marivo.semantic.version_store import list_versions, versions_dir
 
@@ -119,7 +120,7 @@ def test_unwritable_store_warns_and_keeps_the_catalog(tmp_path: Path) -> None:
         with pytest.warns(UserWarning, match="was not registered"):
             catalog = ms.load(workspace_dir=root)
         assert catalog.version.startswith("sha256:")
-        assert catalog._version_seq is None
+        assert catalog._version_state() == "unregistered"
         assert list_versions(root) == ()
     finally:
         state.chmod(0o700)
@@ -231,3 +232,67 @@ def test_versioned_load_keeps_a_relative_duckdb_file(
         assert statuses[0] == statuses[1]
         if cwd == root:
             assert statuses[0] == ("current", ("current", "current"))
+
+
+def test_session_pins_its_first_catalog_version_and_resume_reuses_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _project(tmp_path)
+    monkeypatch.chdir(root)
+    literal = mv.session.get_or_create("literal-only", timezone="UTC")
+    assert literal.semantic_version is None
+    session = mv.session.get_or_create("pinned", timezone="UTC")
+    assert session.semantic_version is None
+    pinned = session.catalog.version
+    assert session.semantic_version == pinned
+    objects = root / "models" / "semantic" / "sales" / "objects.py"
+    objects.write_text(
+        objects.read_text()
+        + "orders = ms.entity(name='orders', datasource=ms.ref.datasource('warehouse'), "
+        "source=md.table('orders'))\n"
+    )
+    assert ms.load(workspace_dir=root).version != pinned
+    script = (
+        "import sys, marivo.analysis as mv\n"
+        "from marivo.semantic import catalog_load\n"
+        "def forbidden(*args, **kwargs):\n"
+        "    raise AssertionError('reading the pin must not load a Catalog')\n"
+        "catalog_load.load = forbidden\n"
+        "print(mv.session.resume(sys.argv[1]).semantic_version)\n"
+    )
+    reader = subprocess.run(
+        [sys.executable, "-c", script, session.id],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert reader.returncode == 0, reader.stderr
+    assert reader.stdout.strip() == pinned
+    for reopened in (mv.session.resume(session.id), mv.session.get_or_create("pinned")):
+        assert reopened.catalog.version == pinned
+        assert "entity:sales.orders" not in {ref.key for ref in reopened.catalog._index.refs}
+    assert "semantic_version" in mv.session.inspect(session.id).render(max_output_bytes=None)
+
+
+def test_resume_with_a_damaged_version_fails_without_workspace_fallback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _project(tmp_path)
+    monkeypatch.chdir(root)
+    session = mv.session.get_or_create("damaged", timezone="UTC")
+    pinned = session.catalog.version
+    saved = session.frame(mv.coordinates(by=(), keys=((),))).persist(description="kept")
+    for blob in (versions_dir(root) / "objects").rglob("*"):
+        if blob.is_file():
+            blob.unlink()
+    shutil.rmtree(versions_dir(root) / "checkouts", ignore_errors=True)
+    resumed = mv.session.resume(session.id)
+    assert resumed.semantic_version == pinned
+    # Saved results stay readable: reopening a Frame never loads the Catalog.
+    reopened = resumed.persisted_frame(saved.artifact_id)
+    assert reopened.description == "kept"
+    assert reopened.read_page(limit=10).total_count == 1
+    with pytest.raises(ms.errors.SemanticLoadError) as caught:
+        _ = resumed.catalog
+    assert caught.value.kind == "semantic_version_corrupt"

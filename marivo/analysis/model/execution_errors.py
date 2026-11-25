@@ -93,7 +93,7 @@ class SessionBusyError(MaterializationError):
 
 def terminal_output_integrity_error(received: str) -> IntegrityError:
     return IntegrityError(
-        expected="a complete Store 28 Frame output v17 value",
+        expected="a complete Store 29 Frame output v17 value",
         received=received,
         repair="Preserve the selected Store and output files. Inspect the exact terminal record; old graph/continuation formats cannot be migrated or replayed.",
         stage="terminal_output",

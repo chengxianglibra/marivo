@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from ibis.common.deferred import Deferred
 
 from marivo._definition.types import Owner
@@ -11,13 +13,21 @@ from marivo.analysis.binding.observation import ObservationOwner, construction_e
 from marivo.analysis.binding.source_bindings import SourceParameterScopes
 from marivo.analysis.model.errors import reject
 from marivo.analysis.model.time_authority import ReportTimeAuthority
-from marivo.semantic import RowExpression, SemanticCatalog
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from marivo.analysis.materialization.admission import DatasetRuntime
+from marivo.analysis.errors import AnalysisRepair, SessionStateError
+from marivo.introspection.live.model import LiveHelpTarget
+from marivo.semantic import RowExpression, SemanticCatalog, load
 from marivo.semantic.spi import (
     FieldExpression,
     RowPredicate,
     bind_field,
     bind_predicate,
     catalog_state,
+    catalog_version_state,
     expression_role,
 )
 
@@ -83,3 +93,41 @@ def _field_input(
             location,
         )
     return bind_field(value, catalog, owner=owner)
+
+
+def pinned_catalog(runtime: DatasetRuntime, project_root: Path) -> SemanticCatalog:
+    """Load a Session's pinned semantic version, pinning the current one on first use.
+
+    A project without authored files has no version to pin and stays unpinned.
+    """
+    record = runtime.local.record()
+    if record.semantic_version is not None:
+        # Resume and get_or_create reuse the pinned definitions, never the workspace.
+        return load(workspace_dir=project_root, version=record.semantic_version)
+    catalog = load(workspace_dir=project_root, domains=record.domains)
+    state = catalog_version_state(catalog)
+    if state == "unregistered":
+        catalog = load(workspace_dir=project_root, domains=record.domains)
+        state = catalog_version_state(catalog)
+    if state == "empty":
+        return catalog
+    if state == "unregistered":
+        raise SessionStateError(
+            message="The Session cannot pin an unregistered semantic version.",
+            expected="a semantic version registered in .marivo/semantic/versions/",
+            received=catalog.version,
+            location="Session.catalog",
+            context={"session_id": runtime.session_ref, "semantic_version": catalog.version},
+            repair=AnalysisRepair(
+                kind="environment",
+                action=(
+                    "Make .marivo/semantic/versions/ writable, then retry; a resumed Session "
+                    "must be able to reload exactly this version."
+                ),
+                help_target=LiveHelpTarget(surface="semantic", canonical_id="versions"),
+            ),
+        )
+    pinned = runtime.store.pin_semantic_version(runtime.session_ref, catalog.version)
+    if pinned != catalog.version:
+        return load(workspace_dir=project_root, version=pinned)
+    return catalog

@@ -57,6 +57,7 @@ class SessionSummary(RenderableResult):
     created_at: datetime
     updated_at: datetime
     artifact_count: int
+    semantic_version: str | None = None
 
     def __post_init__(self) -> None:
         _identity(self.id)
@@ -91,6 +92,7 @@ class SessionSummary(RenderableResult):
             .field("created_at", self.created_at.isoformat())
             .field("updated_at", self.updated_at.isoformat())
             .field("artifacts", str(self.artifact_count))
+            .field("semantic_version", self.semantic_version or "(not pinned)")
         )
 
 

@@ -263,6 +263,10 @@ def _describe_complete(
     card.field("evaluated_at", backing.metadata.evaluated_at.isoformat())
     if isinstance(backing, StoredFrameBacking):
         card.field("session_id", local.session_ref)
+        card.field(
+            "semantic_version",
+            local.store.semantic_version(local.session_ref) or "(not pinned)",
+        )
         card.field("artifact_id", backing.artifact_id)
         card.field(
             "description",

@@ -70,7 +70,7 @@ def test_disconnected_reader_does_not_cancel_shared_catalog_load(
             calls += 1
             started.set()
             await release.wait()
-            return {"entries": []}
+            return {"version": "sha256:" + "0" * 64, "entries": []}
 
         monkeypatch.setattr(catalog, "_run_worker", worker)
         first = asyncio.create_task(catalog.get())

@@ -219,11 +219,11 @@ class SemanticCatalog(RenderableResult):
         "_index",
         "_project",
         "_reg",
+        "_registration",
         "_scope",
         "_search_config",
         "_state",
         "_version",
-        "_version_seq",
     )
 
     _project: CatalogProject
@@ -236,7 +236,8 @@ class SemanticCatalog(RenderableResult):
     _definitions: dict[Ref[SemanticKindTag], EntryDefinition]
     _scope: CatalogScope
     _version: str
-    _version_seq: int | None
+    # Local sequence when registered, "empty" without authored files, else None.
+    _registration: int | Literal["empty"] | None
 
     def __init__(self, project: CatalogProject) -> None:
         state = project_compiled_state(project)
@@ -249,7 +250,8 @@ class SemanticCatalog(RenderableResult):
         if version is None:
             raise SemanticLoadFailed(project.errors())
         object.__setattr__(self, "_version", version)
-        object.__setattr__(self, "_version_seq", project.version_seq)
+        seq = project.version_seq
+        object.__setattr__(self, "_registration", "empty" if project.version_empty else seq)
         object.__setattr__(self, "_definitions", {})
         object.__setattr__(self, "_documents", None)
         object.__setattr__(self, "_documents_lock", Lock())
@@ -362,12 +364,17 @@ class SemanticCatalog(RenderableResult):
             .field("definition_fingerprint", self.definition_fingerprint)
             .field(
                 "semantic_version",
-                self._version
-                if self._version_seq is None
-                else f"v{self._version_seq} ({self._version})",
+                f"v{self._registration} ({self._version})"
+                if isinstance(self._registration, int)
+                else self._version,
             )
         )
         return card.table(columns=("kind", "count"), rows=counts, row_count=len(counts))
+
+    def _version_state(self) -> Literal["registered", "empty", "unregistered"]:
+        if isinstance(self._registration, int):
+            return "registered"
+        return "empty" if self._registration == "empty" else "unregistered"
 
     @staticmethod
     def _entry_ref_symbol(ref: Ref[SemanticKindTag]) -> LookupSymbol:

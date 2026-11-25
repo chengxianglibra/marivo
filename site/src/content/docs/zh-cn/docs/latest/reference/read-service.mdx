@@ -223,6 +223,11 @@ curl -H "Authorization: Bearer $MARIVO_API_TOKEN" \
 使旧 Catalog 游标失效。客户端断开后加载继续至加载期限，服务关闭时取消活动 worker。
 响应大小和时间限制也约束 Catalog 加载。重载不改变任何已保存 Frame 或 DataFrame。
 
+### 语义版本
+
+`GET /v2/info` 以 `catalog.version` 返回当前 Catalog 的语义版本。Session 摘要和 AnalysisFrame
+读取结果包含所属 Session 固定的 `semantic_version`，该 Session 从未加载 Catalog 时为 null。
+
 ### 批量详情与 Help
 
 `POST /v2/semantic/objects/batch` 接受 `{"ids": [...]}`，包含 1 至 16 个互不相同的

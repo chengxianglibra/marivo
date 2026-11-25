@@ -519,7 +519,7 @@ def test_sole_protocol_and_exact_closed_fields(local: LocalFrameServices) -> Non
     saved = ordinary(local).persist()
     value = manifest(saved)
     assert FORMAT == "marivo.frame_output/v17"
-    assert local.store.layout.generation == 28
+    assert local.store.layout.generation == 29
     assert decode(encode(value), ArtifactManifest) == value
     assert value.result_id == value.metadata.result_id
     restored = terminal_store.complete_metadata(value)
@@ -1202,7 +1202,7 @@ def test_every_old_generation_entry_preserves_old_tree(
         if path.is_file()
     }
     assert after == before
-    assert (old.parent.parent / "v28").exists()
+    assert (old.parent.parent / "v29").exists()
 
 
 def test_old_manifest_cannot_enter_any_current_read(local: LocalFrameServices) -> None:

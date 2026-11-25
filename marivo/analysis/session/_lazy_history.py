@@ -69,6 +69,7 @@ def _summary(store: SessionStore, conn: sqlite3.Connection, row: sqlite3.Row) ->
             "SELECT count(*) FROM dataset_artifacts WHERE session_ref=?",
             (record.session_ref,),
         ),
+        semantic_version=record.semantic_version,
     )
 
 

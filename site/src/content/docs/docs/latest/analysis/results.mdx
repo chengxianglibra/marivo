@@ -37,6 +37,11 @@ reopened.show()
 rows.to_csv("comparison.csv", index=False)
 ```
 
+A Session pins the semantic version of its first Catalog load. `resume` and
+`get_or_create` reuse that version, so semantic edits made afterwards apply only to
+a new Session. Read it with `session.semantic_version`; reopening a saved Frame
+does not need the Catalog.
+
 The two absolute changes remain -100 because this reads the saved comparison. Continue with supported Frame operations on `reopened`; call `persist()` on a derived Frame if you want to save another result. To use fresh source values, build and run an explicit source observation with the required definitions.
 
 `read_page(...).to_pandas()` returns an isolated flat table with readable coordinate and value names and separate presence columns. CSV is useful for sharing values but does not preserve typed analysis metadata or frozen time interpretation; keep the Frame for typed analysis. Check units and keys before joining exported tables.

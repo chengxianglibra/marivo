@@ -1,6 +1,7 @@
 """Contracts consumed by Analysis, Ontology and the read service."""
 
 from collections.abc import Iterable
+from typing import Literal
 
 from marivo._kernel.refs import ExactRef
 from marivo.semantic import Entity, SemanticCatalog, SemanticObject
@@ -251,3 +252,13 @@ __all__ = [
     "validate_bound_field",
     "validate_context",
 ]
+
+
+def catalog_version_state(
+    catalog: SemanticCatalog,
+) -> Literal["registered", "empty", "unregistered"]:
+    """Whether the Catalog's version is registered, has no authored files, or failed to register."""
+    return catalog._version_state()  # noqa: SLF001 - owner-defined registration read.
+
+
+__all__ += ["catalog_version_state"]

@@ -25,6 +25,7 @@ import pytest
 from jsonschema import Draft202012Validator
 
 import marivo.analysis as mv
+import marivo.semantic as ms
 from marivo.analysis.dsl.frame import AnalysisFrame
 from marivo.analysis.materialization.admission import DatasetRuntime
 from marivo.analysis.materialization.layout import MaterializationLayout
@@ -851,6 +852,7 @@ def test_current_catalog_reload_isolated_from_saved_report(tmp_path: Path) -> No
             "loaded": False,
             "loaded_at": None,
             "search": {"mode": "vector", "state": "failed", "index_build_ms": None},
+            "version": None,
         }
         assert _ok(request(_path(ids))) == report
         _models(tmp_path, "before")
@@ -1038,6 +1040,7 @@ def test_reload_rejects_active_load_then_reads_new_model(
                     "loaded": False,
                     "loaded_at": None,
                     "search": {"mode": "vector", "state": "building", "index_build_ms": None},
+                    "version": None,
                 }
             _models(tmp_path, "after")
             reply = request("/v2/semantic/reload", method="POST")
@@ -1252,6 +1255,7 @@ FrameReader.range = delayed
             "loaded": False,
             "loaded_at": None,
             "search": {"mode": "vector", "state": "failed", "index_build_ms": None},
+            "version": None,
         }
         assert len(_ok(request("/v2/sessions"))["items"]) == 1
 
@@ -1506,3 +1510,60 @@ def test_http_help_returns_ordered_pages_routes_and_candidates(tmp_path: Path) -
         ):
             _error(request("/v2/help" + suffix), 400, "invalid_parameter")
         _error(request("/v2/help?target=analysis", method="POST"), 405, "method_not_allowed")
+
+
+def test_http_reports_catalog_session_and_frame_semantic_versions(tmp_path: Path) -> None:
+    ids = _produce(tmp_path)
+    _models(tmp_path, "before")
+    current = ms.load(workspace_dir=tmp_path).version
+    pinned_script = (
+        "import json, sys, marivo.analysis as mv\n"
+        "session = mv.session.get_or_create('pinned-http', timezone='UTC')\n"
+        "version = session.catalog.version\n"
+        "saved = session.frame(mv.coordinates(by=(), keys=((),))).persist()\n"
+        "print(json.dumps({'version': version, 'pin': session.semantic_version, "
+        "**saved.ref.to_dict()}))\n"
+    )
+    produced = subprocess.run(
+        [sys.executable, "-c", pinned_script],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert produced.returncode == 0, produced.stderr
+    # Model files write to stdout while loading; the producer prints JSON last.
+    pinned = json.loads(produced.stdout.rsplit("ordinary model output", 1)[-1].strip())
+    assert pinned["version"] == pinned["pin"] == current
+    with server(tmp_path) as request:
+        spec = _ok(request("/v2/openapi.json"))
+        # A read waits for the startup Catalog load, which a reload would conflict with.
+        _ok(request("/v2/semantic/objects?limit=1"))
+        info = _ok(request("/v2/info"))
+        _schema(spec, "Info", info)
+        assert info["catalog"]["version"] == current
+        sessions = _ok(request("/v2/sessions"))
+        _schema(spec, "SessionDirectory", sessions)
+        (summary,) = [item for item in sessions["items"] if item["session_id"] == ids["session_id"]]
+        # The producer Session never loaded a Catalog, so it pinned no version.
+        assert summary["semantic_version"] is None
+        report = _ok(request(_path(ids)))
+        _schema(spec, "FrameReport", report)
+        assert report["semantic_version"] is None
+        page = _ok(request(_path(ids) + "?limit=1"))
+        _schema(spec, "FramePageReport", page)
+        assert page["semantic_version"] is None
+        (pinned_summary,) = [
+            item for item in sessions["items"] if item["session_id"] == pinned["session_id"]
+        ]
+        assert pinned_summary["semantic_version"] == current
+        for suffix in ("", "?limit=1"):
+            pinned_read = _ok(request(_path(pinned) + suffix))
+            assert pinned_read["semantic_version"] == current
+        _models(tmp_path, "after")
+        _ok(request("/v2/semantic/reload", method="POST"))
+        assert (
+            _ok(request("/v2/info"))["catalog"]["version"]
+            == ms.load(workspace_dir=tmp_path).version
+        )
+        assert _ok(request("/v2/info"))["catalog"]["version"] != current

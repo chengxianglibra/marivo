@@ -174,6 +174,10 @@ class FrameSnapshot:
         return self._frame.lineage
 
     @property
+    def semantic_version(self) -> str | None:
+        return self._local.store.semantic_version(self._local.session_ref)
+
+    @property
     def source_reads(self) -> tuple[FrameSourceRead, ...]:
         return self._frame.source_reads
 

@@ -91,6 +91,7 @@ class FrameReads:
                     "created_at": item.created_at.isoformat(),
                     "updated_at": item.updated_at.isoformat(),
                     "artifact_count": item.artifact_count,
+                    "semantic_version": item.semantic_version,
                 }
                 for item in page.items
             ],
@@ -181,6 +182,7 @@ class FrameReads:
             "schema": fact(snapshot.schema, "schema"),
             "lineage": fact(snapshot.lineage, "lineage"),
             "source_reads": fact(snapshot.source_reads, "source_reads"),
+            "semantic_version": snapshot.semantic_version,
             "data": {
                 "layout": fact(page.layout, "data.layout"),
                 "coordinates": coordinates,
@@ -209,6 +211,7 @@ class FrameReads:
             "schema": fact(public, "schema"),
             "lineage": fact(snapshot.lineage, "lineage"),
             "source_reads": fact(snapshot.source_reads, "source_reads"),
+            "semantic_version": snapshot.semantic_version,
         }
         prefix = bytearray()
         budget.write(prefix, metadata)

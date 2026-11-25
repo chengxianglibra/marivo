@@ -299,6 +299,7 @@ class SessionRecord:
     updated_at: str
 
     domains: tuple[str, ...] | None = None
+    semantic_version: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

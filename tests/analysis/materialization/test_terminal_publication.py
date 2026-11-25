@@ -557,7 +557,7 @@ def test_current_names_are_independent_of_old_store(tmp_path: Path) -> None:
         record = SessionStore.open_existing(tmp_path).session_by_name(name)
         assert record is not None
         assert record.session_ref == runtime.session_ref
-    assert (old.parent.parent / "v28").exists()
+    assert (old.parent.parent / "v29").exists()
 
 
 def test_private_cold_roundtrip_does_not_need_producer_or_catalog(

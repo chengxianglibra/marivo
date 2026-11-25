@@ -11,7 +11,6 @@ import marivo.analysis as mv
 import marivo.semantic as ms
 from marivo._definition.expressions import DeclaredMetricRef
 from marivo.analysis.errors import AnalysisError
-from marivo.datasource.runtime.adapters import SourceSession
 from marivo.semantic._deferred_semantics import consume_metric
 from marivo.semantic._expression_values import MetricExpression
 from marivo.semantic.catalog import SemanticCatalog
@@ -286,7 +285,7 @@ def test_loaded_wrappers_keep_project_and_axes_do_not_gain_selection_owner(
     foreign_frame = foreign.observe(metric)
 
 
-def test_attribute_resolves_each_endpoint_classification_without_rebinding_metrics(
+def test_reopened_session_keeps_its_pinned_definitions_after_model_edits(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
 
@@ -299,24 +298,32 @@ def test_attribute_resolves_each_endpoint_classification_without_rebinding_metri
     first = mv.session.get_or_create("retained-scopes")
     revenue = catalog_get(first.catalog, "metric:sales.revenue", kind="metric")
     assert isinstance(revenue, ms.Metric)
+    pinned = first.semantic_version
+    assert pinned is not None and pinned == first.catalog.version
     old = first.observe(revenue)
     _write_object_model(tmp_path, classification="alternate", numeric_column="doubled")
+    assert ms.load(workspace_dir=tmp_path).version != pinned
     second = mv.session.get_or_create("retained-scopes")
+    assert second.semantic_version == pinned == second.catalog.version
     classification = second.catalog.get("dimension:sales.facts.region")
     assert isinstance(classification, ms.Dimension)
-    current = second.observe(revenue)
+    pinned_revenue = catalog_get(second.catalog, "metric:sales.revenue", kind="metric")
+    assert isinstance(pinned_revenue, ms.Metric)
+    current = second.observe(pinned_revenue)
     compared = current.compare({"reference": mv.baseline(old)})
     selected = compared.select({"change": compared["reference.absolute.revenue"]})
     report = selected.attribute(by=(classification,)).compute().to_pandas()
     rows = report.sort_values(report.columns[0]).reset_index(drop=True)
     assert rows.iloc[:, 0].tolist() == ["east", "west"]
-    assert rows["detail.current.change"].tolist() == [30, 10]
+    # Both endpoints read the pinned amount column, not the edited doubled column.
+    assert rows["detail.current.change"].tolist() == [5, 15]
     assert rows["detail.baseline.change"].tolist() == [5, 15]
-    assert rows["contribution.change"].tolist() == [25, -5]
-    assert old.compute().to_pandas()["revenue"].tolist() == [20]
+    assert rows["contribution.change"].tolist() == [0, 0]
+    resumed = mv.session.resume(first.id)
+    assert resumed.catalog.version == pinned
 
 
-def test_attribute_missing_classification_reports_the_retained_endpoint_before_reads(
+def test_reopened_session_does_not_gain_definitions_added_after_pinning(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
 
@@ -329,22 +336,12 @@ def test_attribute_missing_classification_reports_the_retained_endpoint_before_r
     )
     monkeypatch.chdir(tmp_path)
     first = mv.session.get_or_create("missing-classification")
-    metric = catalog_get(first.catalog, "metric:sales.revenue", kind="metric")
-    assert isinstance(metric, ms.Metric)
-    old = first.observe(metric)
+    assert catalog_get(first.catalog, "metric:sales.revenue", kind="metric") is not None
     _write_object_model(tmp_path)
+    assert "dimension:sales.facts.region" in {
+        ref.key for ref in ms.load(workspace_dir=tmp_path)._index.refs
+    }
     second = mv.session.get_or_create("missing-classification")
-    field = second.catalog.get("dimension:sales.facts.region")
-    assert isinstance(field, ms.Dimension)
-    current = second.observe(metric)
-    compared = current.compare({"reference": mv.baseline(old)})
-    selected = compared.select({"change": compared["reference.absolute.revenue"]})
-
-    def forbidden(*args: object, **kwargs: object) -> None:
-        raise AssertionError("attribute must reject missing classification before source reads")
-
-    monkeypatch.setattr(SourceSession, "execute", forbidden)
-    with pytest.raises(AnalysisError) as caught:
-        selected.attribute(by=(field,))
-    assert caught.value.received and "right endpoint" in caught.value.received
-    assert "dimension:sales.facts.region" in caught.value.received
+    assert second.semantic_version == first.semantic_version
+    with pytest.raises(ms.errors.SemanticError):
+        second.catalog.get("dimension:sales.facts.region")

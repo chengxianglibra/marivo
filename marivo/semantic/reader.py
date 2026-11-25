@@ -108,6 +108,7 @@ class SemanticProject:
         self._datasource_irs: tuple[DatasourceIR, ...] = ()
         self._version: str | None = None
         self._version_seq: int | None = None
+        self._version_empty = False
 
     @property
     def semantic_root(self) -> Path:
@@ -145,6 +146,7 @@ class SemanticProject:
             self._datasource_irs = ()
             self._version = None
             self._version_seq = None
+            self._version_empty = False
         if self._semantic_root.exists() and not self._semantic_root.is_dir():
             _raise(
                 ErrorKind.INVALID_PROJECT,
@@ -276,6 +278,7 @@ class SemanticProject:
             executed=result.executed_sources,
         )
         self._version = snapshot.manifest.version_id
+        self._version_empty = not snapshot.manifest.files
         try:
             self._version_seq = register(
                 self._workspace_dir,
@@ -305,6 +308,11 @@ class SemanticProject:
     def version_seq(self) -> int | None:
         """Local sequence number of that version, or None when unregistered."""
         return self._version_seq
+
+    @property
+    def version_empty(self) -> bool:
+        """Whether the last load executed no authored files, so nothing is registered."""
+        return self._version_empty
 
     def is_ready(self) -> bool:
         """Return True if the project is in the ready state."""
