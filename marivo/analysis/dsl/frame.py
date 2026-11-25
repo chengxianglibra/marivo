@@ -521,7 +521,7 @@ class AnalysisFrame(FrameIdentity):
             contributions, fresh totals, observed totals, shares and fine diagnostics.
 
         Example:
-            ``report = selected.attribute(by=(channel,)).compute()``.
+            ``report = selected.attribute(by=(channel,)).persist()``.
 
         Constraints: Requires retained process-local source declarations for every
         direct Metric or admitted comparison target. Select and rename direct outputs.
@@ -620,7 +620,7 @@ class AnalysisFrame(FrameIdentity):
             and n_pairs (nonnullable int64, no unit), in that order.
 
         Example:
-            ``frame.correlate(frame['spend'], frame['revenue'], method='pearson').compute()``.
+            ``frame.correlate(frame['spend'], frame['revenue'], method='pearson').persist()``.
 
         Constraints: Both expressions are checked before a common non-NA mask;
         Duration is rejected, including after physical type preparation. Retains
@@ -969,7 +969,7 @@ class AnalysisFrame(FrameIdentity):
                 Calendar axes export one actual key; interval axes export .start/.end.
                 Ordinary TimeFields export one value. axis_names renames prefixes.
         Returns: Immutable FramePage with complete keys, layout and read statistics.
-        Example: ``page = frame.compute().read_page(columns=('revenue',), limit=100)``.
+        Example: ``page = frame.persist().read_page(columns=('revenue',), limit=100)``.
         Constraints: Does not execute or persist expressions. Stored pages validate
         consumed receipts and selected data/coordinates, not unread semantic data
         or source-read metadata. Page exports are isolated and have no attrs.
@@ -999,7 +999,7 @@ class AnalysisFrame(FrameIdentity):
             limit: Integer 1..10000, excluding bool; default 1000.
             cursor: Previous period-page cursor or None; repeat the same target and limit.
         Returns: Immutable FramePeriodPage with complete keys, saved endpoints and read stats.
-        Example: ``fixed = time_frame.compute(); page = fixed.read_periods(fixed.axes[0])``.
+        Example: ``fixed = time_frame.persist(); page = fixed.read_periods(fixed.axes[0])``.
         Constraints: Requires complete memory or stored data; does not execute or persist. Ordinary axes and comparisons reject. Period records need not have current rows; use complete keys to join them to ``read_page().coordinates``. No source, Catalog, method-file or whole attachment buffer is retained or reconstructed.
         """
         if isinstance(self._backing, ExpressionFrameBacking):

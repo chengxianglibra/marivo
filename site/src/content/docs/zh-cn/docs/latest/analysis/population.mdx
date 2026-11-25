@@ -5,7 +5,7 @@ description: 选择完整成员与坐标域，区分输出键和贡献筛选，�
 
 分析对象集合（Population）是完整坐标元组的有限集合，例如订单、客户、地区或多个相关坐标轴组成的组合。它描述分析所覆盖的范围，观察则为其中的成员计算度量值。`customer_id` 这样的字段本身不是客户身份；身份包含全部有序主键字段。字段值为 `NULL` 时可以作为类别，Entity 身份的主键值必须非空。
 
-先完成[快速开始](/zh-cn/docs/latest/start/python/)，并将 [DSL 共享示例](/zh-cn/docs/latest/analysis/dsl/#完整示例与后续输入)保存为 `analysis.py`。在项目根目录中，将本页未标注标题的代码块保存为 `population.py`，然后运行 `.venv/bin/python population.py`。Population 的构造采用延迟求值：`session.frame(P).compute()` 生成完整键，`session.observe({"count": P.count()}).compute()` 计算域的大小。
+先完成[快速开始](/zh-cn/docs/latest/start/python/)，并将 [DSL 共享示例](/zh-cn/docs/latest/analysis/dsl/#完整示例与后续输入)保存为 `analysis.py`。在项目根目录中，将本页未标注标题的代码块保存为 `population.py`，然后运行 `.venv/bin/python population.py`。Population 的构造采用延迟求值：`session.frame(P).persist()` 生成完整键，`session.observe({"count": P.count()}).persist()` 计算域的大小。
 
 ```python
 from analysis import mv, session, revenue, region, august, current
@@ -28,8 +28,8 @@ requested = mv.coordinates(
     by=(mv.identity(Orders),),
     keys=(((4,),), ((5,),), ((6,),), ((999,),)),
 )
-requested_count = session.observe({"members": requested.count()}).compute()
-assert requested_count.to_pandas()["members"].tolist() == [4]
+requested_count = session.observe({"members": requested.count()}).persist()
+assert requested_count.read_page().to_pandas()["members"].tolist() == [4]
 ```
 
 `requested` 包含订单 999，但教程数据中没有这条记录。字面 Population 记录所选键；来源中是否存在对应记录需另行确认。`keys=()` 表示空域；当 `by=()` 时，`keys=((),)` 表示有一个元素的零轴域。
@@ -60,8 +60,8 @@ assert requested_count.to_pandas()["members"].tolist() == [4]
 
 ```python
 east_orders = session.members(Orders, where=region == "east")
-east_count = session.observe({"members": east_orders.count()}).compute()
-assert east_count.to_pandas()["members"].tolist() == [4]
+east_count = session.observe({"members": east_orders.count()}).persist()
+assert east_count.read_page().to_pandas()["members"].tolist() == [4]
 ```
 
 这里的成员是跨两个月的订单 1、2、4、5。成员时间应与 `Metric` 的观察时段分别选择。快照或有效期 Entity 须显式提供 `at=session.instant(...)`。
@@ -104,8 +104,8 @@ classified_customers = retained.classify(by=(report_region,))
 regions = mv.coordinates(by=(region,), keys=(("east",), ("west",)))
 regional_mean = session.observe(
     {"average": revenue.per(regions).mean()}, by=(region,), where=august
-).compute()
-assert regional_mean.to_pandas()["average"].tolist() == [200, 600]
+).persist()
+assert regional_mean.read_page().to_pandas()["average"].tolist() == [200, 600]
 ```
 
 east 行只使用 east 样本，west 行只使用 west 样本。没有订单的匹配样本仍以收入合计零参与。
@@ -121,8 +121,8 @@ east 行只使用 east 样本，west 行只使用 west 样本。没有订单的�
 domain = mv.product(august, requested)
 observed = session.observe(
     {"revenue": revenue}, by=domain, where=mv.in_population(requested)
-).compute()
-assert sorted(observed.to_pandas()["revenue"].tolist()) == [0, 100, 100, 600]
+).persist()
+assert sorted(observed.read_page().to_pandas()["revenue"].tolist()) == [0, 100, 100, 600]
 ```
 
 订单 999 因为没有贡献而保留收入零；若订单有记录但金额全部为 `NULL`，其求和结果则未知。`mv.product(*factors)` 会包含各因子的所有组合；仅当完整笛卡尔积符合预期输出范围时使用。
@@ -154,9 +154,9 @@ order_keys = selected.project(by=(mv.identity(Orders),))
 regions = selected.project(by=(region,))
 counts = session.observe(
     {"orders": order_keys.count(), "regions": regions.count()}
-).compute()
-assert counts.to_pandas()["orders"].tolist() == [4]
-assert counts.to_pandas()["regions"].tolist() == [1]
+).persist()
+assert counts.read_page().to_pandas()["orders"].tolist() == [4]
+assert counts.read_page().to_pandas()["regions"].tolist() == [1]
 ```
 
 `P.count()` 返回延迟的 `Metric`，用于统计不同的完整元组，其中包括 `NULL` 字段类别和来源中没有记录的显式请求身份。上例选中的范围包含四笔订单和一个地区。`Entity.count()` 统计来源贡献，`mv.row_count()` 统计 Frame 中的行。`P.axes` 列出坐标规则；要保留选定成员集合，请传入 `P` 本身。Population 计数独立于报告时间。报告范围和窗口不重选其成员；缺少报告时间坐标时复用计数，已有兼容时间坐标时按键匹配。
@@ -200,9 +200,9 @@ present_requested = requested.intersection(all_orders)
 missing_requested = requested.difference(all_orders)
 set_counts = session.observe(
     {"present": present_requested.count(), "missing": missing_requested.count()}
-).compute()
-assert set_counts.to_pandas()["present"].tolist() == [3]
-assert set_counts.to_pandas()["missing"].tolist() == [1]
+).persist()
+assert set_counts.read_page().to_pandas()["present"].tolist() == [3]
+assert set_counts.read_page().to_pandas()["missing"].tolist() == [1]
 ```
 
 `P.image` 返回去重后的直接目标身份。完整外键可以提供缺少目标记录的身份。
@@ -226,10 +226,10 @@ Entity 轴上去重。需要保留身份角色或其他选定轴时，使用 `P.
 
 
 ```python
-chosen = current.top(1, by=current["revenue"]).compute()
+chosen = current.top(1, by=current["revenue"]).persist()
 chosen_regions = session.population_from(chosen, on=((chosen.axes[1], region),))
-chosen_count = session.observe({"regions": chosen_regions.count()}).compute()
-assert chosen_count.to_pandas()["regions"].tolist() == [1]
+chosen_count = session.observe({"regions": chosen_regions.count()}).persist()
+assert chosen_count.read_page().to_pandas()["regions"].tolist() == [1]
 ```
 
 由于 `current` 是已计算的 8 月结果，`population_from` 会记录选中的地区。后续观察可将 `chosen_regions` 传给 `where=mv.in_population(chosen_regions)`，这样仍选中 west，无需重新排名。用 `session.frame(P)` 计算 Population 的键。`session.read(P, fields, on=...)` 保留全部输入键，并添加命名标量值。多个角色均可提供这些字段时，请指定已有身份 Grouping。创建和使用 Population 时，应使用其所属的分析会话。精确参考：`analysis.population`、`analysis.coordinates`、`analysis.session.members`、`analysis.session.population_from`。
@@ -242,10 +242,10 @@ assert chosen_count.to_pandas()["regions"].tolist() == [1]
 classify 调用的轴顺序。最终筛选直接使用已捕获的地区值，可在来源离线时执行。
 
 ```python
-fixed = session.frame(classified).compute()
+fixed = session.frame(classified).persist()
 captured = session.population_from(
     fixed, on=((fixed.axes[0], Orders), (fixed.axes[1], region))
 )
-east_keys = session.frame(captured.where(region == "east")).compute()
-assert len(east_keys.to_pandas()) == 4
+east_keys = session.frame(captured.where(region == "east")).persist()
+assert len(east_keys.read_page().to_pandas()) == 4
 ```

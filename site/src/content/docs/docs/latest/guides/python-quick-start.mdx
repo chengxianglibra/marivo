@@ -1,6 +1,6 @@
 ---
 title: Python quick start
-description: Set up the local DuckDB example, define revenue, and compute a result.
+description: Set up the local DuckDB example, define revenue, and persist a result.
 pagefind: false
 head:
   - tag: meta
@@ -37,10 +37,10 @@ session = mv.session.get_or_create(
 )
 entry = session.catalog.get("metric:sales.revenue")
 assert entry.kind == "metric"
-fixed = session.observe({"revenue": entry}).compute()
+fixed = session.observe({"revenue": entry}).persist()
 fixed.show()
 ```
 
-With the sample data, the result is 1,800. `compute()` returns fixed in-memory values; continue from `fixed` in the same process. To reuse the exact result in another process within the same project, call `fixed.persist()` and retain the returned Session and Artifact IDs. In that project, the later process recovers the Session with `mv.session.resume(session_id)`, then reopens the Frame with `session.persisted_frame(artifact_id)`. See the [complete calculation example](/docs/latest/start/python/#calculate-revenue) and [analysis results guide](/docs/latest/analysis/results/) for persistence and recovery.
+With the sample data, the result is 1,800. `persist()` evaluates once and saves the result; continue from `fixed` in the same process. To reuse the exact result in another process within the same project, retain the Session and Artifact IDs of `fixed`. In that project, the later process recovers the Session with `mv.session.resume(session_id)`, then reopens the Frame with `session.persisted_frame(artifact_id)`. See the [complete calculation example](/docs/latest/start/python/#calculate-revenue) and [analysis results guide](/docs/latest/analysis/results/) for persistence and recovery.
 
-For exact signatures and repairs, use `marivo.help("datasource.duckdb")`, `marivo.help("analysis.session.get_or_create")`, `marivo.help("analysis.session.observe")`, and `marivo.help("analysis.analysis_frame.compute")`. Start at `marivo.help("analysis")` to discover related analysis targets.
+For exact signatures and repairs, use `marivo.help("datasource.duckdb")`, `marivo.help("analysis.session.get_or_create")`, `marivo.help("analysis.session.observe")`, and `marivo.help("analysis.analysis_frame.persist")`. Start at `marivo.help("analysis")` to discover related analysis targets.

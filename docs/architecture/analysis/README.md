@@ -27,7 +27,7 @@ captured state and structured repair disclosure.
 
 `marivo.help("analysis")` starts with one complete minimal example: acquire a
 Session and its Catalog, search Metric candidates, retrieve the selected exact
-identity, observe with an explicit daily CalendarAxis, then compute and
+identity, observe with an explicit daily CalendarAxis, then persist and
 show the returned Frame. The example assumes an authored project and contribution
 time on the revenue Metric; ordinary time grouping returns only actually supported
 keys, while independent branches retain their own scope and broadcast over those keys.
@@ -111,9 +111,10 @@ Store, execution ownership or frozen defaults; receiver methods derive existing
 context. Public result types are acquired values, rather than user constructors.
 Lifecycle discovery is mv.session.get_or_create/resume/recent/inspect. Source captures,
 repr and metadata show do not evaluate. A completed Frame show explicitly reads
-current data. compute/persist evaluate pending inputs; to_pandas also evaluates
-pending inputs before exporting complete isolated values. Export does not mutate,
-cache or save the Frame. Retain compute's returned Frame to reuse fixed values.
+current data. persist evaluates pending inputs once and saves the result; Help
+discloses this path and read_page for previews. compute and pending to_pandas
+remain public but undisclosed; export does not mutate, cache or save the Frame.
+Retain persist's returned Frame to reuse fixed values.
 
 Each source question supplies its actual Metric/field/domain/time dependencies.
 Finished data retains complete keys, values, presence and necessary frozen

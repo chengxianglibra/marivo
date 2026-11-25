@@ -111,13 +111,13 @@ revenue_entry = catalog.get("metric:sales.revenue")
 assert revenue_entry.kind == "metric"
 revenue = revenue_entry
 pending = session.observe({"revenue": revenue})
-fixed = pending.compute()
+fixed = pending.persist()
 fixed.show()
 ```
 
 The total is CNY 1,800, the sum of the six order amounts. Each run creates a new project-local Session.
 
-`compute()` returns a complete in-memory Frame. Continue calculations from `fixed` to use those values in this process. To reopen them in another process, persist `fixed` and keep the returned Frame's `session_id` and `artifact_id`; see [Results and method facts](/docs/latest/analysis/results/).
+`persist()` evaluates once and saves a complete Frame. Continue calculations from `fixed` to use those values in this process. To reopen them in another process, keep `fixed.session_id` and `fixed.artifact_id`; see [Results and method facts](/docs/latest/analysis/results/).
 
 Here, `domains=None` loads every domain directory in this separate demo project. In a larger project, specify every domain the analysis needs; an explicit domain list does not expand to include dependencies.
 

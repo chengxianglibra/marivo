@@ -120,7 +120,7 @@ import marivo.analysis as mv
 partition_counts = session.observe(
     {"count": entity.count(time=partition_hour)},
     by=(scope.by(mv.grain("hour")),),
-).compute()
+).persist()
 ```
 
 For other Metrics, preserve the original reducer, filters and formula branches

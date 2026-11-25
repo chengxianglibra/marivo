@@ -34,12 +34,12 @@ Marivo 分析从业务问题出发，生成可检查并可继续使用的结果�
 
 ## 计算并保留结果
 
-`session.observe(...)` 返回待执行的 `AnalysisFrame`。`compute()` 执行计算，
+`session.observe(...)` 返回待执行的 `AnalysisFrame`。`persist()` 执行计算，
 并返回一个 Frame，其值保存在当前 Python 进程中。`persist()` 完成计算并发布结果。
 若其他进程需要同一批值，请在生产进程退出前保存返回的 Session 和 Artifact ID。
 后续分析若需要来源的当前值，应重新捕获观测。
 
-DSL 指南说明[何时选择 compute 或 persist](/zh-cn/docs/latest/analysis/dsl/#执行前选择结果保留方式)；
+DSL 指南说明[如何持久化和重开结果](/zh-cn/docs/latest/analysis/dsl/#执行前选择结果保留方式)；
 [结果指南](/zh-cn/docs/latest/analysis/results/)展示如何重新打开已保存的结果。
 
 ## 用选定数据继续分析

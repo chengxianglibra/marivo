@@ -10,8 +10,8 @@ head:
 ---
 
 调用 `session.observe(...)`，即可按所选输出域构造 Metric 计算，并返回待执行的
-`AnalysisFrame`。调用 `compute()` 保留固定 Frame，调用 `to_pandas()` 计算并导出隔离值，
-调用 `persist()` 则完成计算并发布结果。导出不缓存或自动保存结果。
+`AnalysisFrame`。调用 `persist()` 求值一次并保存结果，
+再用 `read_page()` 读取已保存的行。
 
 完整的最小示例可直接查看 `marivo.help("analysis")`。在已有指标定义的项目中，
 先按业务含义搜索：
@@ -35,7 +35,7 @@ period = session.time_scope(start="2026-08-01", end="2026-09-01")
 result = session.observe(
     revenue,
     by=(period.by(mv.grain("day")),),
-).compute()
+).persist()
 result.show()
 ```
 
@@ -56,7 +56,7 @@ result.show()
 ```python
 axis = period.by(mv.grain("day"))
 unit = mv.coordinates(by=(), keys=((),))
-complete = session.observe({"revenue": revenue}, by=mv.product(axis, unit)).compute()
+complete = session.observe({"revenue": revenue}, by=mv.product(axis, unit)).persist()
 ```
 
 `by=P` 保留 P 的完整输出键，包括没有事实的键，但不会自动筛选贡献。
@@ -78,11 +78,11 @@ booked = amount.sum(time=booked_at)
 paid = amount.sum(time=paid_at)
 difference = booked - paid
 difference.show()
-total = session.observe({"difference": difference}, where=scope).compute()
+total = session.observe({"difference": difference}, where=scope).persist()
 frame = session.observe(
     {"booked": booked, "paid": paid, "difference": difference},
     by=(scope.by(mv.grain("day")),),
-).compute()
+).persist()
 ```
 
 `difference.show()` 在无需接收作用域即可确定时展示捕获的各分支归期。对于已发布的

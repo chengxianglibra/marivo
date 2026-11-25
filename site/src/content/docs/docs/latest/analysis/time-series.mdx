@@ -57,10 +57,10 @@ from analysis import mv, session, revenue, amount, region, august
 
 ```python
 day = mv.grain("day")
-daily = session.observe({"revenue": revenue}, by=(august.by(day),)).compute()
-sum_of_days = daily.reduce({"sum_of_days": daily["revenue"].sum()}).compute()
+daily = session.observe({"revenue": revenue}, by=(august.by(day),)).persist()
+sum_of_days = daily.reduce({"sum_of_days": daily["revenue"].sum()}).persist()
 sum_of_days.show()
-monthly_source = session.observe({"revenue": revenue}, by=(august.by(mv.grain("month")),)).compute()
+monthly_source = session.observe({"revenue": revenue}, by=(august.by(mv.grain("month")),)).persist()
 monthly_source.show()
 ```
 
@@ -80,11 +80,11 @@ from datetime import timedelta
 rolling = session.observe(
     {"revenue": revenue.window(mv.trailing_duration(duration=timedelta(days=7)))},
     by=(august.by(day),),
-).compute()
+).persist()
 month_to_date = session.observe(
     {"revenue": revenue.window(mv.to_date(grain=mv.grain("month")))},
     by=(august.by(day),),
-).compute()
+).persist()
 rolling.show()
 month_to_date.show()
 ```
@@ -96,11 +96,11 @@ current_scope = session.time_scope(start="2026-08-01", end="2026-08-04")
 prior_scope = session.time_scope(start="2026-07-01", end="2026-07-04")
 current_daily = session.observe(
     {"revenue": revenue}, by=(current_scope.by(mv.grain("day")),)
-).compute()
-prior_daily = session.observe({"revenue": revenue}, by=(prior_scope.by(mv.grain("day")),)).compute()
+).persist()
+prior_daily = session.observe({"revenue": revenue}, by=(prior_scope.by(mv.grain("day")),)).persist()
 comparison = current_daily.compare(
     {"reference": mv.baseline(prior_daily, match=mv.ordinal())}
-).compute()
+).persist()
 comparison.show()
 ```
 
@@ -113,7 +113,7 @@ previous_progress = session.observe(
     {"revenue": revenue},
     by=(months.shift(mv.offset(periods=-1)),),
 )
-progress = current_progress.compare({"mom": mv.baseline(previous_progress)}).compute()
+progress = current_progress.compare({"mom": mv.baseline(previous_progress)}).persist()
 progress.show()
 ```
 
@@ -177,9 +177,9 @@ order_date_entry = session.catalog.get("time_dimension:sales.orders.order_date")
 assert order_date_entry.kind == "time_dimension"
 order_date = order_date_entry
 samples = amount.mean(time=order_date).per(order_date)
-sample_mean = session.observe({"average": samples.mean()}, where=august, by=(region,)).compute()
+sample_mean = session.observe({"average": samples.mean()}, where=august, by=(region,)).persist()
 # Arithmetic does not add a clock-coverage requirement.
-adjusted = session.observe({"average": samples.mean() + 0}, where=august, by=(region,)).compute()
+adjusted = session.observe({"average": samples.mean() + 0}, where=august, by=(region,)).persist()
 sample_mean.show()
 adjusted.show()
 ```
@@ -210,7 +210,7 @@ contributions is still a sample. A missing day adds no sample.
 ```python
 week = mv.grain("week")
 daily_average = revenue.per(mv.grain("day")).mean()
-folded = session.observe({"daily_average": daily_average}, by=(august.by(week), region)).compute()
+folded = session.observe({"daily_average": daily_average}, by=(august.by(week), region)).persist()
 folded.show()
 ```
 
@@ -237,7 +237,7 @@ mean_daily_window = revenue.window(rule).per(day).mean()
 window_comparison = session.observe(
     {"window_daily_mean": window_daily_mean, "mean_daily_window": mean_daily_window},
     by=(august.by(mv.grain("week")),),
-).compute()
+).persist()
 ```
 
 The first expression averages actual daily revenues inside each report window.
@@ -276,11 +276,11 @@ scope = session.time_scope(start="2026-08-25", end="2026-09-08")
 day = mv.grain("day")
 daily = session.observe(
     {"value": amount.sum(time=control)}, by=(scope.by(day), historical)
-).compute()
+).persist()
 restated = session.observe(
     {"value": amount.sum(time=control)},
     by=(scope.by(day), label.via(mv.path(route)).at(session.instant("2026-09-03T00:00:00+00:00"))),
-).compute()
+).persist()
 ```
 
 Row time selects an attribute for each original fact; a fixed anchor restates the entire window under one definition. For contributions 7/11 with labels A/B before/after a change, row time gives A=7, B=11; a fixed new anchor gives B=18. The fact Entity may be unversioned or snapshot-versioned. Its native snapshot partition TimeDimension can control matching, so the same stable key on different days retains each day's contribution without a daily query loop. Qualified same-source single-root observe by/where is supported on DuckDB/Trino. NULL control or missing versions preserve NULL labels without fallback. DATE selects target business dates; timestamp validity requires timestamp control. Native absolute timestamps and UTC/fixed-offset local clocks are admitted. Validity fact roots, IANA local clocks, read/classify, multiple roots and window/per compositions require fixed anchors. Bucket-end reclassification is a separate question.

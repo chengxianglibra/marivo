@@ -10,9 +10,8 @@ head:
 ---
 
 `session.observe(...)` captures a metric calculation over a selected output
-domain and returns a pending `AnalysisFrame`. Call `compute()` to retain a fixed
-Frame, `to_pandas()` to evaluate and export isolated values, or `persist()` to
-complete and publish it. Export does not cache or save the result.
+domain and returns a pending `AnalysisFrame`. Call `persist()` to evaluate it once
+and save the result; read saved rows with `read_page()`.
 
 For a complete minimal example, start with `marivo.help("analysis")`. In a project
 with authored Metrics, search by business meaning:
@@ -38,7 +37,7 @@ period = session.time_scope(start="2026-08-01", end="2026-09-01")
 result = session.observe(
     revenue,
     by=(period.by(mv.grain("day")),),
-).compute()
+).persist()
 result.show()
 ```
 
@@ -62,7 +61,7 @@ For a business question requiring every date, request a complete domain:
 ```python
 axis = period.by(mv.grain("day"))
 unit = mv.coordinates(by=(), keys=((),))
-complete = session.observe({"revenue": revenue}, by=mv.product(axis, unit)).compute()
+complete = session.observe({"revenue": revenue}, by=mv.product(axis, unit)).persist()
 ```
 
 `by=P` retains P's complete output keys, including keys without facts; it does
@@ -89,11 +88,11 @@ booked = amount.sum(time=booked_at)
 paid = amount.sum(time=paid_at)
 difference = booked - paid
 difference.show()
-total = session.observe({"difference": difference}, where=scope).compute()
+total = session.observe({"difference": difference}, where=scope).persist()
 frame = session.observe(
     {"booked": booked, "paid": paid, "difference": difference},
     by=(scope.by(mv.grain("day")),),
-).compute()
+).persist()
 ```
 
 `difference.show()` reports captured branch clocks when they can be determined

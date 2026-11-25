@@ -220,11 +220,11 @@ axis_origins = lineage.axes[frame.axes[0].token]
 `to_pandas()` 返回完整数据的隔离副本。待计算表达式（包括固定数据上的惰性派生）
 每次调用均通过 compute 求值一次，再导出；不修改原 Frame、不缓存结果、不自动持久化。
 来源表达式重复导出可能读取变化后的来源；需要多个视图共享同一批值时，先调用
-`fixed = frame.compute()`，再从返回的固定 Frame 派生。内存直接导出，持久根仍只校验和
+`fixed = frame.persist()`，再从返回的 Frame 派生。Help 只披露 persist 与 read_page。内存直接导出，持久根仍只校验和
 读取当前保存数据，不读取方法载荷或重新计算来源。show、schema 和 repr 不触发求值。
 
 ```python
-rows = frame.top(10, by=frame["revenue"]).to_pandas()
+rows = frame.top(10, by=frame["revenue"]).persist().read_page().to_pandas()
 ```
 
 导出为可读平面表，坐标在前，随后是完整值名和独立布尔 presence 名。
@@ -450,7 +450,7 @@ metrics = {"revenue": revenue}
 unit = mv.coordinates(by=(), keys=((),))
 current_series = session.observe(metrics, by=mv.product(periods, unit))
 previous_series = session.observe(metrics, by=mv.product(periods.shift(mv.offset(years=-1)), unit))
-yearly = current_series.compare({"yoy": mv.baseline(previous_series)}).compute()
+yearly = current_series.compare({"yoy": mv.baseline(previous_series)}).persist()
 ```
 
 这里 revenue 为显式已解析来源 Metric。每个端点独立完整求值；同图可以共享合格依赖，

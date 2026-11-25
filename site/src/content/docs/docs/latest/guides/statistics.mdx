@@ -35,7 +35,7 @@ afterward keeps it. See [partition statistics and shares](/docs/latest/analysis/
 ## Export for unsupported descriptive work
 
 For methods outside the Frame statistics, export a completed Frame with
-`.to_pandas()` and calculate on that data. Report the sample, missing-value
+`.read_page(...).to_pandas()` and calculate on that data. Report the sample, missing-value
 policy, method and assumptions; external calculations do not add Frame method facts.
 See the [statistics examples](/docs/latest/analysis/statistics/#summarize-and-normalize-rows).
 

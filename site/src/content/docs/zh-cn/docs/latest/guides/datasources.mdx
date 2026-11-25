@@ -54,7 +54,7 @@ head:
 
 将具体的 GET 查询参数或 POST 请求体值直接写入语义源定义。把这些描述符作为
 `ms.entity(...)` 的 `source=`，再正常定义字段和 Metric；对应的 Analysis Frame
-使用普通的 `compute()` 或 `persist()`：
+使用普通的 `persist()`：
 
 ```python
 import marivo.datasource as md

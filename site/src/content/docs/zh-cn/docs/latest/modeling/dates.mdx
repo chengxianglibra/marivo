@@ -114,7 +114,7 @@ import marivo.analysis as mv
 partition_counts = session.observe(
     {"count": entity.count(time=partition_hour)},
     by=(scope.by(mv.grain("hour")),),
-).compute()
+).persist()
 ```
 
 其他指标显式改绑时钟时，应保留原归约、过滤条件与公式分支。NULL 小时不归属任何

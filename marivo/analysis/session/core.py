@@ -348,7 +348,7 @@ class Session:
             An immutable pending AnalysisFrame owned by this Session.
         Example:
             ``period = session.time_scope(start='2026-08-01', end='2026-09-01')``;
-            ``session.observe(revenue, by=(period.by(mv.grain('day')),)).compute().show()``.
+            ``session.observe(revenue, by=(period.by(mv.grain('day')),)).persist().show()``.
         Constraints:
             No reads at capture. Clocked branches follow report time; others
             broadcast to existing keys. Time grouping needs a clocked
@@ -459,7 +459,7 @@ class Session:
             A pending AnalysisFrame with complete axes and no named values.
 
         Example:
-            ``keys = session.frame(cohort).compute()``.
+            ``keys = session.frame(cohort).persist()``.
 
         Constraints: Supports multiple axes and zero-axis empty/singleton domains.
         Construction reads no source rows or schema and creates no Run; the Population must be
@@ -514,7 +514,7 @@ class Session:
             A pending AnalysisFrame preserving each complete input tuple.
 
         Example:
-            ``attributes = session.read(customers, {'region': region}).compute()``.
+            ``attributes = session.read(customers, {'region': region}).persist()``.
 
         Constraints: Reuses already captured field coordinates. New reads use one
         identity subject and explicit version anchors. Missing field matches yield NULL.
@@ -578,7 +578,7 @@ class Session:
 
         Example:
             ``budget = session.values(by=(), columns={'budget': 'CNY'}, rows=(((), {'budget':
-            100}),)).compute()``.
+            100}),)).persist()``.
 
         Constraints: No DataFrame import, null literal values, duplicate complete keys or
         hand-written calendars. Zero-axis capture needs no Catalog or source configuration;

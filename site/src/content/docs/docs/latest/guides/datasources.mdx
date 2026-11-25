@@ -59,7 +59,7 @@ use DuckDB. See [physical sources](/docs/latest/modeling/datasources/#connection
 Put concrete GET query parameters or POST body values directly in the semantic
 source definition. Use these descriptors as `source=` in `ms.entity(...)`, then
 define fields and Metrics normally. Their Analysis Frames use ordinary
-`compute()` or `persist()`:
+`persist()`:
 
 ```python
 import marivo.datasource as md

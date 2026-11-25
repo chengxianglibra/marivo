@@ -38,14 +38,14 @@ Continue with [population selection](/docs/latest/analysis/dsl/#select-and-filte
 
 ## Evaluate and retain the result
 
-`session.observe(...)` returns a pending `AnalysisFrame`. `compute()` evaluates
+`session.observe(...)` returns a pending `AnalysisFrame`. `persist()` evaluates
 it and returns a Frame whose values live in the current Python process.
 `persist()` completes and publishes the result. If another process needs the
 same values, save the returned Session and Artifact IDs before the producing
 process exits. For current source values in a later analysis, capture a new
 observation.
 
-The DSL guide explains [when to compute or persist](/docs/latest/analysis/dsl/#choose-retention-before-execution);
+The DSL guide explains [how to persist and reopen results](/docs/latest/analysis/dsl/#choose-retention-before-execution);
 the [results guide](/docs/latest/analysis/results/) shows how to reopen a saved
 result.
 

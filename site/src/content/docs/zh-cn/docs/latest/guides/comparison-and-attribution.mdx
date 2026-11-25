@@ -38,10 +38,10 @@ overall_current = session.observe({"revenue": revenue}, by=august_interval)
 overall_baseline = session.observe({"revenue": revenue}, by=july_interval)
 overall_change = overall_current.compare(
     {"reference": mv.baseline(overall_baseline, match=mv.ordinal())}
-).compute()
+).persist()
 target = overall_change.select({"revenue": overall_change["reference.absolute.revenue"]})
-explained = target.attribute(by=(region,)).compute()
-assert explained.to_pandas()["contribution.revenue"].tolist() == [-100, -100]
+explained = target.attribute(by=(region,)).persist()
+assert explained.read_page().to_pandas()["contribution.revenue"].tolist() == [-100, -100]
 ```
 
 此示例的整体变化为 -200，其中两个地区各贡献 -100。这些贡献是在已声明的 Metric 和范围内，按方法计算出的数值分解；它们不能证明变化由任何一个地区导致。按地区进行分组比较可以展示各地区的数值变化；若要计算对选定目标的贡献，请使用 `attribute`。

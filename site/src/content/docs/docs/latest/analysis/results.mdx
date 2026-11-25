@@ -3,7 +3,7 @@ title: Results and method facts
 description: Save result identifiers, discover committed Frames, reopen data, and inspect evidence.
 ---
 
-Run the [analysis DSL example](/docs/latest/analysis/dsl/#complete-example-and-shared-inputs), which persists its comparison as `saved`. Use `compute()` for a completed Frame you will keep in the same Python process. Persist the result when you need to reopen it in another process.
+Run the [analysis DSL example](/docs/latest/analysis/dsl/#complete-example-and-shared-inputs), which persists its comparison as `saved`. Persist a result once, then reopen it in another process with `session.persisted_frame(artifact_id)`.
 
 ## Read a report over HTTP
 
@@ -31,7 +31,7 @@ import marivo.analysis as mv
 session_id, frame_id = sys.argv[1:]
 session = mv.session.resume(session_id)
 reopened = session.persisted_frame(frame_id)
-rows = reopened.to_pandas()
+rows = reopened.read_page().to_pandas()
 assert rows["reference.absolute.revenue"].tolist() == [-100, -100]
 reopened.show()
 rows.to_csv("comparison.csv", index=False)
@@ -39,7 +39,7 @@ rows.to_csv("comparison.csv", index=False)
 
 The two absolute changes remain -100 because this reads the saved comparison. Continue with supported Frame operations on `reopened`; call `persist()` on a derived Frame if you want to save another result. To use fresh source values, build and run an explicit source observation with the required definitions.
 
-`to_pandas()` returns an isolated flat table with readable coordinate and value names and separate presence columns. CSV is useful for sharing values but does not preserve typed analysis metadata or frozen time interpretation; keep the Frame for typed analysis. Check units and keys before joining exported tables.
+`read_page(...).to_pandas()` returns an isolated flat table with readable coordinate and value names and separate presence columns. CSV is useful for sharing values but does not preserve typed analysis metadata or frozen time interpretation; keep the Frame for typed analysis. Check units and keys before joining exported tables.
 
 Memory operations reuse established complete-key uniqueness without repeatedly
 auditing rows. Saving still checks the actual output independently. Reopening
@@ -85,7 +85,7 @@ Older generations remain independent and require a compatible environment.
 
 ## Read evidence in context
 
-An `AnalysisFrame` may be a pending expression, completed in-memory data, or a saved result. `compute()` returns a completed Frame in memory; `persist()` saves the completed result. `show()` displays pending metadata or all fixed data using pandas formatting, without evaluation. Pandas formatting can raise `OverflowError` for composite temporal coordinates outside Python's date range. `to_pandas()` evaluates pending inputs once per call and exports a complete isolated table, without mutating the Frame, caching results or saving them. Repeated exports of a pending source expression can read changed data; retain `compute()`'s returned Frame when several views must share the same values. Memory and saved Frames export their existing data without source reads. `schema` and `repr()` also remain non-evaluating.
+An `AnalysisFrame` may be a pending expression, completed in-memory data, or a saved result. `persist()` evaluates pending inputs once and saves the result. `show()` displays pending metadata or all fixed data using pandas formatting, without evaluation. Pandas formatting can raise `OverflowError` for composite temporal coordinates outside Python's date range. Read saved data with `read_page()`; several views derived from one persisted Frame share its values without further source reads. `schema` and `repr()` also remain non-evaluating.
 
 On a saved Frame, `session_id` and `artifact_id` identify the committed result. `show()` displays evaluation/commit times, actual-read summaries and all fixed rows without reading method payloads. `source_reads` exposes actual source reads consumed by this result; supported contribution analyses retain original explanations in `method_facts`. Pending and memory Frames require explicit `persist()` before source_reads access; the property never executes or saves a result.
 
@@ -219,7 +219,7 @@ excluding other-side-only rows through presence. Arithmetic drops the direct con
 Paired input names are snapshots, not references to columns in the coefficient
 result. Derived inputs provide origins without reconstructing a formula; name an
 expression with select first when a specific title is needed. Equal origins do not
-prove equal expressions. These facts survive compute, persist and independent
+prove equal expressions. These facts survive persist and independent
 recovery without accessing the original inputs or Catalog. They do not make shares
 or current-row statistics valid attribute targets.
 

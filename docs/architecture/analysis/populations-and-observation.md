@@ -2,7 +2,7 @@
 
 Analysis source construction captures explicit business definitions and domains.
 It does not read source schemas/rows or create a Run. Source evaluation happens
-through AnalysisFrame.compute/persist or pending to_pandas. Preparation checks
+through AnalysisFrame.persist (also the undisclosed compute and pending to_pandas). Preparation checks
 bindings and qualifies operations before executing their aggregate queries. An
 interval report may first read its output domain to check the selected interval
 before qualifying or reading dependent Metrics. HTTP JSON source preparation
@@ -370,13 +370,13 @@ selected axes remain correlated, rather than becoming a product of projections.
 
 ```python
 regional = session.observe({"revenue": revenue}, where=period, by=(region,))
-chosen = regional.top(5, by=regional["revenue"]).compute()
+chosen = regional.top(5, by=regional["revenue"]).persist()
 parents = session.population_from(chosen, on=((chosen.axes[0], region),))
 cities = session.observe(
     {"revenue": revenue},
     by=(region, city),
     where=(period, mv.in_population(parents)),
-).compute()
+).persist()
 ```
 
 Here period, revenue, region and city are explicit same-Session/semantic inputs.

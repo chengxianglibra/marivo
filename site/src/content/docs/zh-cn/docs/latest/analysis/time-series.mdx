@@ -49,10 +49,10 @@ from analysis import mv, session, revenue, amount, region, august
 
 ```python
 day = mv.grain("day")
-daily = session.observe({"revenue": revenue}, by=(august.by(day),)).compute()
-sum_of_days = daily.reduce({"sum_of_days": daily["revenue"].sum()}).compute()
+daily = session.observe({"revenue": revenue}, by=(august.by(day),)).persist()
+sum_of_days = daily.reduce({"sum_of_days": daily["revenue"].sum()}).persist()
 sum_of_days.show()
-monthly_source = session.observe({"revenue": revenue}, by=(august.by(mv.grain("month")),)).compute()
+monthly_source = session.observe({"revenue": revenue}, by=(august.by(mv.grain("month")),)).persist()
 monthly_source.show()
 ```
 
@@ -71,11 +71,11 @@ from datetime import timedelta
 rolling = session.observe(
     {"revenue": revenue.window(mv.trailing_duration(duration=timedelta(days=7)))},
     by=(august.by(day),),
-).compute()
+).persist()
 month_to_date = session.observe(
     {"revenue": revenue.window(mv.to_date(grain=mv.grain("month")))},
     by=(august.by(day),),
-).compute()
+).persist()
 rolling.show()
 month_to_date.show()
 ```
@@ -87,11 +87,11 @@ current_scope = session.time_scope(start="2026-08-01", end="2026-08-04")
 prior_scope = session.time_scope(start="2026-07-01", end="2026-07-04")
 current_daily = session.observe(
     {"revenue": revenue}, by=(current_scope.by(mv.grain("day")),)
-).compute()
-prior_daily = session.observe({"revenue": revenue}, by=(prior_scope.by(mv.grain("day")),)).compute()
+).persist()
+prior_daily = session.observe({"revenue": revenue}, by=(prior_scope.by(mv.grain("day")),)).persist()
 comparison = current_daily.compare(
     {"reference": mv.baseline(prior_daily, match=mv.ordinal())}
-).compute()
+).persist()
 comparison.show()
 ```
 
@@ -104,7 +104,7 @@ previous_progress = session.observe(
     {"revenue": revenue},
     by=(months.shift(mv.offset(periods=-1)),),
 )
-progress = current_progress.compare({"mom": mv.baseline(previous_progress)}).compute()
+progress = current_progress.compare({"mom": mv.baseline(previous_progress)}).persist()
 progress.show()
 ```
 
@@ -157,9 +157,9 @@ order_date_entry = session.catalog.get("time_dimension:sales.orders.order_date")
 assert order_date_entry.kind == "time_dimension"
 order_date = order_date_entry
 samples = amount.mean(time=order_date).per(order_date)
-sample_mean = session.observe({"average": samples.mean()}, where=august, by=(region,)).compute()
+sample_mean = session.observe({"average": samples.mean()}, where=august, by=(region,)).persist()
 # Arithmetic does not add a clock-coverage requirement.
-adjusted = session.observe({"average": samples.mean() + 0}, where=august, by=(region,)).compute()
+adjusted = session.observe({"average": samples.mean() + 0}, where=august, by=(region,)).persist()
 sample_mean.show()
 adjusted.show()
 ```
@@ -186,7 +186,7 @@ adjusted.show()
 ```python
 week = mv.grain("week")
 daily_average = revenue.per(mv.grain("day")).mean()
-folded = session.observe({"daily_average": daily_average}, by=(august.by(week), region)).compute()
+folded = session.observe({"daily_average": daily_average}, by=(august.by(week), region)).persist()
 folded.show()
 ```
 
@@ -212,7 +212,7 @@ mean_daily_window = revenue.window(rule).per(day).mean()
 window_comparison = session.observe(
     {"window_daily_mean": window_daily_mean, "mean_daily_window": mean_daily_window},
     by=(august.by(mv.grain("week")),),
-).compute()
+).persist()
 ```
 
 第一种表达式在每个报告窗口内计算实际日收入的均值。第二种先发现报告桶内实际存在的
@@ -246,11 +246,11 @@ scope = session.time_scope(start="2026-08-25", end="2026-09-08")
 day = mv.grain("day")
 daily = session.observe(
     {"value": amount.sum(time=control)}, by=(scope.by(day), historical)
-).compute()
+).persist()
 restated = session.observe(
     {"value": amount.sum(time=control)},
     by=(scope.by(day), label.via(mv.path(route)).at(session.instant("2026-09-03T00:00:00+00:00"))),
-).compute()
+).persist()
 ```
 
 自然日历使用 `mv.grain(...)` 和明确的 `scope.by(grain)`。财务周期、节假日和工作日使用普通业务字段；harness 决定来源、范围和配对。参见[日期与时间](/zh-cn/docs/latest/modeling/dates/)。

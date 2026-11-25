@@ -39,10 +39,10 @@ overall_current = session.observe({"revenue": revenue}, by=august_interval)
 overall_baseline = session.observe({"revenue": revenue}, by=july_interval)
 overall_change = overall_current.compare(
     {"reference": mv.baseline(overall_baseline, match=mv.ordinal())}
-).compute()
+).persist()
 target = overall_change.select({"revenue": overall_change["reference.absolute.revenue"]})
-explained = target.attribute(by=(region,)).compute()
-assert explained.to_pandas()["contribution.revenue"].tolist() == [-100, -100]
+explained = target.attribute(by=(region,)).persist()
+assert explained.read_page().to_pandas()["contribution.revenue"].tolist() == [-100, -100]
 ```
 
 In this sample the parent change is -200, with -100 attributed to each region. These are method-based arithmetic contributions under the declared Metric and scope; they do not establish that either region caused the change. A grouped comparison can show how values differ by region, but use `attribute` when you need contributions to a selected target.

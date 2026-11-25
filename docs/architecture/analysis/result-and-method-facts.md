@@ -165,7 +165,7 @@ manifest and success; unknown acknowledgement is reconciled by exact complete
 manifest equality. There are no separate Finding or Evidence record collections.
 Cold recovery needs no ancestor Artifact, model or source connection.
 The explicit method_facts getter validates complete method files without reading
-primary rows, Catalog, model or sources. Pending access requires compute/persist.
+primary rows, Catalog, model or sources. Pending access requires persist.
 facts.show(n=0) controls only display after that read. Native Help at
 analysis.frame_method_facts owns nested fields.
 

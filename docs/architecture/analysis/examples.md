@@ -1,6 +1,6 @@
 # AnalysisFrame Workflows
 
-For a minimal Session → Catalog → observe → compute entry, see the
+For a minimal Session → Catalog → observe → persist entry, see the
 [neutral runnable entry](../../../examples/analysis/README.md). For complete axis
 mappings and paired association, see the [axis examples](../../../examples/analysis/AXES.md).
 The entry script lists Metric or field candidates through explicit discovery
@@ -40,15 +40,15 @@ july = session.time_scope(start="2026-07-01", end="2026-08-01")
 august = session.time_scope(start="2026-08-01", end="2026-09-01")
 
 month = mv.grain("month")
-current = session.observe(revenue, by=(august.by(month), region)).compute()
-baseline = session.observe(revenue, by=(july.by(month), region)).compute()
+current = session.observe(revenue, by=(august.by(month), region)).persist()
+baseline = session.observe(revenue, by=(july.by(month), region)).persist()
 change = current.compare(
     baseline,
     on=tuple(zip(current.axes, baseline.axes)),
     match=mv.ordinal(),
 ).persist()
 change.show()
-assert change.to_pandas()["reference.absolute.revenue"].tolist() == [-100, -100]
+assert change.read_page().to_pandas()["reference.absolute.revenue"].tolist() == [-100, -100]
 ```
 
 Each CalendarAxis selects a contribution range and one month
@@ -62,16 +62,16 @@ read separately, without a shared transaction snapshot promise.
 ## Reuse fixed keys in a new source read
 
 ```python
-chosen = current.top(1, by=current["revenue"]).compute()
+chosen = current.top(1, by=current["revenue"]).persist()
 parents = session.population_from(chosen, on=((chosen.axes[1], region),))
 parents.show()
 prior_for_chosen = session.observe(
     {"revenue": revenue},
     by=mv.product(july, parents),
     where=mv.in_population(parents),
-).compute()
+).persist()
 prior_for_chosen.show()
-assert prior_for_chosen.to_pandas()["revenue"].tolist() == [700]
+assert prior_for_chosen.read_page().to_pandas()["revenue"].tolist() == [700]
 ```
 
 The selected west region stays fixed even if a later source read changes values.
@@ -88,12 +88,12 @@ keys were consumed; retain the returned completed Frame when prior keys matter.
 
 ```python
 members = session.members(orders)
-keys = session.frame(members).compute()
+keys = session.frame(members).persist()
 fixed_members = session.population_from(keys, on=((keys.axes[0], orders),))
-attributes = session.read(fixed_members, {"region": region, "amount": amount}).compute()
+attributes = session.read(fixed_members, {"region": region, "amount": amount}).persist()
 attributes.show()
-member_count = session.observe({"orders": fixed_members.count()}).compute()
-assert member_count.to_pandas()["orders"].tolist() == [6]
+member_count = session.observe({"orders": fixed_members.count()}).persist()
+assert member_count.read_page().to_pandas()["orders"].tolist() == [6]
 ```
 
 frame accepts general Population keys and can have no values. read requires a
@@ -111,9 +111,9 @@ row_summary = current.reduce(
         "sum_regional_revenue": current["revenue"].sum(),
         "regions": mv.row_count(),
     }
-).compute()
+).persist()
 row_summary.show()
-summary = row_summary.to_pandas()
+summary = row_summary.read_page().to_pandas()
 assert summary["mean_regional_revenue"].tolist() == [400]
 assert summary["sum_regional_revenue"].tolist() == [800]
 assert summary["regions"].tolist() == [2]
@@ -132,20 +132,20 @@ budget = session.values(
     by=(region,),
     columns={"budget": "CNY"},
     rows=((("east",), {"budget": 250}), (("west",), {"budget": 650})),
-).compute()
-regional = current.reduce({"revenue": current["revenue"].sum()}, by=(current.axes[1],)).compute()
+).persist()
+regional = current.reduce({"revenue": current["revenue"].sum()}, by=(current.axes[1],)).persist()
 joined = regional.align(budget, on=((regional.axes[0], budget.axes[0]),))
-variance = joined.select({"variance": joined["left.revenue"] - joined["right.budget"]}).compute()
+variance = joined.select({"variance": joined["left.revenue"] - joined["right.budget"]}).persist()
 variance.show()
-assert variance.to_pandas()["variance"].tolist() == [-50, -50]
+assert variance.read_page().to_pandas()["variance"].tolist() == [-50, -50]
 
 paired_statistics = joined.correlate(
     joined["left.revenue"],
     joined["right.budget"],
     method="pearson",
-).compute()
+).persist()
 paired_statistics.show()
-assert paired_statistics.to_pandas()["n_pairs"].tolist() == [2]
+assert paired_statistics.read_page().to_pandas()["n_pairs"].tolist() == [2]
 ```
 
 Reducing away the calendar axis yields region-only current data. This example
@@ -163,14 +163,14 @@ source_current = session.observe({"revenue": revenue}, by=mv.product(august, uni
 source_baseline = session.observe({"revenue": revenue}, by=mv.product(july, unit))
 comparison = source_current.compare(
     {"reference": mv.baseline(source_baseline, match=mv.ordinal())}
-).compute()
+).persist()
 target = comparison.select({"revenue": comparison["reference.absolute.revenue"]})
 explained = target.attribute(by=(region,)).persist()
 explained.show()
 facts = explained.method_facts
 assert len(facts) == 1
-assert explained.to_pandas()["contribution.revenue"].tolist() == [-100, -100]
-negative = explained.where(explained["contribution.revenue"] < 0).compute()
+assert explained.read_page().to_pandas()["contribution.revenue"].tolist() == [-100, -100]
+negative = explained.where(explained["contribution.revenue"] < 0).persist()
 assert negative.method_facts == facts
 ```
 
@@ -200,9 +200,9 @@ import marivo.analysis as mv
 resumed = mv.session.resume(saved_session_id)
 restored = resumed.persisted_frame(saved_artifact_id)
 restored.show()
-positive = restored.where(restored["revenue"] > 0).compute()
+positive = restored.where(restored["revenue"] > 0).persist()
 positive.show()
-assert positive.to_pandas()["revenue"].tolist() == [200, 600]
+assert positive.read_page().to_pandas()["revenue"].tolist() == [200, 600]
 ```
 
 This continuation needs no new commit to inspect its answer. If a later process
@@ -225,7 +225,7 @@ day = mv.grain("day")
 rolling = session.observe(
     {"revenue": revenue.window(mv.trailing_duration(duration=timedelta(days=7)))},
     by=(august.by(day),),
-).compute()
+).persist()
 rolling.show()
 ```
 

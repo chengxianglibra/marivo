@@ -309,7 +309,7 @@ belongs to the commit, not the computed result or expression identity. Stored
 Frames expose read-only `description`; pending and memory Frames require an
 explicit persist first. Repeating stored persist with omitted/None or the same
 description validates and returns that commit. A different non-None description
-fails; use `compute().persist(description=...)` for a new commit. New commits do
+fails; derive a new Frame and `persist(description=...)` it for a new commit. New commits do
 not inherit an ancestor's description.
 
 `session.persisted_frames(*, limit=20, cursor=None)` returns immutable

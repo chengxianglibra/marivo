@@ -5,7 +5,7 @@ description: Choose complete member and coordinate domains, separate output keys
 
 Population is a finite set of complete coordinate tuples, such as orders, customers, regions, or correlated combinations of axes. It describes the domain for an analysis; an observation supplies measured values for its members. A field such as `customer_id` is not by itself a Customer identity: an identity contains every ordered primary-key component. A field value of `NULL` can be a category, while Entity identity components must be non-NULL.
 
-Complete the [quick start](/docs/latest/start/python/) and save the [DSL shared example](/docs/latest/analysis/dsl/#complete-example-and-shared-inputs) as `analysis.py`. In the project root, save this page’s untitled code blocks as `population.py` and run `.venv/bin/python population.py`. Population definitions are lazy: `session.frame(P).compute()` materializes the complete keys, while `session.observe({"count": P.count()}).compute()` computes the domain size.
+Complete the [quick start](/docs/latest/start/python/) and save the [DSL shared example](/docs/latest/analysis/dsl/#complete-example-and-shared-inputs) as `analysis.py`. In the project root, save this page’s untitled code blocks as `population.py` and run `.venv/bin/python population.py`. Population definitions are lazy: `session.frame(P).persist()` materializes the complete keys, while `session.observe({"count": P.count()}).persist()` computes the domain size.
 
 ```python
 from analysis import mv, session, revenue, region, august, current
@@ -28,8 +28,8 @@ requested = mv.coordinates(
     by=(mv.identity(Orders),),
     keys=(((4,),), ((5,),), ((6,),), ((999,),)),
 )
-requested_count = session.observe({"members": requested.count()}).compute()
-assert requested_count.to_pandas()["members"].tolist() == [4]
+requested_count = session.observe({"members": requested.count()}).persist()
+assert requested_count.read_page().to_pandas()["members"].tolist() == [4]
 ```
 
 `requested` includes order 999, although the tutorial source has no such row. A literal Population records the requested keys; source presence is a separate question. `keys=()` is empty; for `by=()`, `keys=((),)` is the one-element zero-axis domain.
@@ -63,8 +63,8 @@ Choose explicit field or Path anchors when reading versioned attributes later.
 
 ```python
 east_orders = session.members(Orders, where=region == "east")
-east_count = session.observe({"members": east_orders.count()}).compute()
-assert east_count.to_pandas()["members"].tolist() == [4]
+east_count = session.observe({"members": east_orders.count()}).persist()
+assert east_count.read_page().to_pandas()["members"].tolist() == [4]
 ```
 
 These are orders 1, 2, 4 and 5 across both months. Choose membership time separately from the `Metric` observation period. For a snapshot or validity Entity, supply `at=session.instant(...)` explicitly.
@@ -111,8 +111,8 @@ contribute to each selected interval that includes it.
 regions = mv.coordinates(by=(region,), keys=(("east",), ("west",)))
 regional_mean = session.observe(
     {"average": revenue.per(regions).mean()}, by=(region,), where=august
-).compute()
-assert regional_mean.to_pandas()["average"].tolist() == [200, 600]
+).persist()
+assert regional_mean.read_page().to_pandas()["average"].tolist() == [200, 600]
 ```
 
 The east row uses only its east sample, and the west row uses only its west
@@ -129,8 +129,8 @@ A row with no compatible sample remains in the output with a missing mean.
 domain = mv.product(august, requested)
 observed = session.observe(
     {"revenue": revenue}, by=domain, where=mv.in_population(requested)
-).compute()
-assert sorted(observed.to_pandas()["revenue"].tolist()) == [0, 100, 100, 600]
+).persist()
+assert sorted(observed.read_page().to_pandas()["revenue"].tolist()) == [0, 100, 100, 600]
 ```
 
 Order 999 remains with revenue zero because it has no contributions. An order with rows whose amounts are all `NULL` instead has an unknown sum. `mv.product(*factors)` includes every combination of its factors, so use it when the full Cartesian domain matches the intended output.
@@ -163,9 +163,9 @@ order_keys = selected.project(by=(mv.identity(Orders),))
 regions = selected.project(by=(region,))
 counts = session.observe(
     {"orders": order_keys.count(), "regions": regions.count()}
-).compute()
-assert counts.to_pandas()["orders"].tolist() == [4]
-assert counts.to_pandas()["regions"].tolist() == [1]
+).persist()
+assert counts.read_page().to_pandas()["orders"].tolist() == [4]
+assert counts.read_page().to_pandas()["regions"].tolist() == [1]
 ```
 
 `P.count()` returns a lazy `Metric` that counts distinct complete tuples, including `NULL` field categories and requested identities without source rows. The selected domain above contains four order identities and one region. Use `Entity.count()` to count source contributions and `mv.row_count()` to count rows in a Frame. `P.axes` lists coordinate rules; use `P` itself when you need its selected member set. A Population count is report independent. Report ranges and windows do not reselect its members; it repeats along a missing report time coordinate and matches any compatible time coordinates already captured in P.
@@ -209,9 +209,9 @@ present_requested = requested.intersection(all_orders)
 missing_requested = requested.difference(all_orders)
 set_counts = session.observe(
     {"present": present_requested.count(), "missing": missing_requested.count()}
-).compute()
-assert set_counts.to_pandas()["present"].tolist() == [3]
-assert set_counts.to_pandas()["missing"].tolist() == [1]
+).persist()
+assert set_counts.read_page().to_pandas()["present"].tolist() == [3]
+assert set_counts.read_page().to_pandas()["missing"].tolist() == [1]
 ```
 
 An image returns distinct direct target identities. A complete foreign key can
@@ -238,13 +238,13 @@ axis. Use `P.project` to keep the identity role and any other selected axes.
 
 
 ```python
-chosen = current.top(1, by=current["revenue"]).compute()
+chosen = current.top(1, by=current["revenue"]).persist()
 chosen_regions = session.population_from(chosen, on=((chosen.axes[1], region),))
-chosen_count = session.observe({"regions": chosen_regions.count()}).compute()
-assert chosen_count.to_pandas()["regions"].tolist() == [1]
+chosen_count = session.observe({"regions": chosen_regions.count()}).persist()
+assert chosen_count.read_page().to_pandas()["regions"].tolist() == [1]
 ```
 
-Because `current` is the completed August result, `population_from` records its selected region. Pass `chosen_regions` as `where=mv.in_population(chosen_regions)` in a later observation to keep west selected without ranking it again. Use `session.frame(P)` to compute Population keys. `session.read(P, fields, on=...)` preserves all input keys and adds named scalar values. Specify the existing identity Grouping when multiple roles can supply the fields. Use the owning Session to create and consume each Population. Exact references: `analysis.population`, `analysis.coordinates`, `analysis.session.members`, `analysis.session.population_from`.
+Because `current` is the completed August result, `population_from` records its selected region. Pass `chosen_regions` as `where=mv.in_population(chosen_regions)` in a later observation to keep west selected without ranking it again. Use `session.frame(P)` to obtain Population keys. `session.read(P, fields, on=...)` preserves all input keys and adds named scalar values. Specify the existing identity Grouping when multiple roles can supply the fields. Use the owning Session to create and consume each Population. Exact references: `analysis.population`, `analysis.coordinates`, `analysis.session.members`, `analysis.session.population_from`.
 
 For a versioned field, an unanchored target can carry values from its matching direct, unanchored field axis. Use `field.at(session.instant(...))` to declare a new versioned field binding.
 
@@ -256,10 +256,10 @@ The final filter uses the captured region values and can run with the source
 offline.
 
 ```python
-fixed = session.frame(classified).compute()
+fixed = session.frame(classified).persist()
 captured = session.population_from(
     fixed, on=((fixed.axes[0], Orders), (fixed.axes[1], region))
 )
-east_keys = session.frame(captured.where(region == "east")).compute()
-assert len(east_keys.to_pandas()) == 4
+east_keys = session.frame(captured.where(region == "east")).persist()
+assert len(east_keys.read_page().to_pandas()) == 4
 ```

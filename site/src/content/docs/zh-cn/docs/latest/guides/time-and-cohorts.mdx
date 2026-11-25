@@ -31,7 +31,7 @@ august_revenue = session.observe(
     {"revenue": revenue},
     by=cohort_in_august,
     where=mv.in_population(east_cohort),
-).compute()
+).persist()
 ```
 
 `by=P` 会保留 `P` 的完整输出键；`where=mv.in_population(P)` 会将来源贡献限制在 `P` 中。若问题既要求保留成员组的完整输出域，又要求将贡献限制在组内，应同时使用两者。没有事实贡献的选中成员，其求和结果为零；存在事实但值全部为 NULL 时，求和结果为 NA。身份列表、版本化成员选择和域覆盖详见[Population 指南](/zh-cn/docs/latest/analysis/population/)。
@@ -49,9 +49,9 @@ from datetime import timedelta
 
 day = mv.grain("day")
 rolling = revenue.window(mv.trailing_duration(duration=timedelta(days=7)))
-rolling_daily = session.observe({"revenue": rolling}, by=(august.by(day),)).compute()
+rolling_daily = session.observe({"revenue": rolling}, by=(august.by(day),)).persist()
 month_to_date = revenue.window(mv.to_date(grain=mv.grain("month")))
-mtd_daily = session.observe({"revenue": month_to_date}, by=(august.by(day),)).compute()
+mtd_daily = session.observe({"revenue": month_to_date}, by=(august.by(day),)).persist()
 ```
 
 `trailing_duration` 按实际经过时长计算，七天即 168 小时。`to_date` 从每个所选自然月的起点重新累计。来源数据须包含窗口所需的回溯历史，因为滚动窗口可能早于展示期间。对每日结果行求和，不能代替在月粒度重新观察比率或去重数 Metric。

@@ -179,8 +179,8 @@ Population and Frame source construction are silent and source-I/O free.
 Population.show and the Path and RelationshipStep cards expose bounded captured
 structure. Typed fields retain complete axes or path steps. Unevaluated source
 membership has no established row count. Pending Frame.show discloses captured
-structure, without schema preparation or parent-row reads. compute returns complete immutable memory data; persist
-publishes an existing completed result, computing it first for a pending input.
+structure, without schema preparation or parent-row reads. persist
+evaluates a pending input once and publishes the completed result.
 Only the returned completed object fixes values and keys.
 
 ```python
@@ -215,8 +215,8 @@ lifecycle and read integrity contract belongs to
 
 Frame show does not evaluate pending expressions. On a completed Frame it displays
 all fixed rows with pandas formatting, reading complete saved data and required
-coordinates when stored. `frame.to_pandas()` returns an isolated table and also
-evaluates pending inputs. No common adapter erases these read boundaries.
+coordinates when stored. `frame.read_page(...).to_pandas()` returns an isolated
+page table without evaluation. No common adapter erases these read boundaries.
 
 Preview/raw SQL controls use nonnegative n or None, and positive max_output_bytes
 or None; bool is rejected. The UTF-8 budget includes show's printed newline.
