@@ -345,6 +345,7 @@ class CatalogReads:
     async def _run_worker(self) -> JsonObject:
         env = dict(os.environ)
         env.pop("MARIVO_API_TOKEN", None)
+        env.pop("MARIVO_API_RELOAD_TOKEN", None)
         process = await asyncio.create_subprocess_exec(
             sys.executable,
             "-c",

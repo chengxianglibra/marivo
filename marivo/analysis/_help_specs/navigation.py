@@ -306,7 +306,7 @@ _PAGES = (
             "For offline provisioning use --experimental-granite-model PATH with a local .onnx or .ort model and sibling tokenizer.json. Use --experimental-granite-cache-dir to reuse matching vectors across restarts. /v2/info reports asynchronous index readiness in catalog.search.",
             "Use canonical kind:path IDs. Append /{id} for detail, /{id}/related?relation=dependencies or dependents for links, and /{id}/datasource-properties for approved settings and declared credential references (env_refs).",
             'POST /v2/semantic/objects/batch with {"ids": [...]} reads up to 16 details in order, reporting absent IDs per item within 1 MiB. GET /v2/help?target=...&target=... returns up to 12 live Help pages with linked targets or candidates.',
-            "POST /v2/semantic/reload with an empty body loads the Catalog and re-encodes only new or changed search text by canonical object ID. A failure preserves the old snapshot. Active loads return catalog_load_in_progress. Saved results remain fixed. The host owns credentials, user permissions and report publication.",
+            "POST /v2/semantic/reload needs the separate MARIVO_API_RELOAD_TOKEN; the read token gets 403 forbidden and a service without one disables reload. With an empty body it loads the Catalog and re-encodes only new or changed search text by canonical object ID. A failure preserves the old snapshot. Active loads return catalog_load_in_progress. Saved results remain fixed. The host owns credentials, user permissions and report publication.",
         ),
         discovery_group="results.service",
     ),

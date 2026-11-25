@@ -150,7 +150,7 @@ Origins receive CORS headers on errors too. Server-to-server requests need no Or
 | `GET /v2/semantic/objects/{id}/datasource-properties` | Approved datasource configuration from the current Catalog snapshot |
 | `POST /v2/semantic/objects/batch` | Up to 16 current semantic definitions in request order, with per-item `not_found`; 1 MiB response limit |
 | `GET /v2/help` | Up to 12 live Help pages for repeated `target` parameters, with linked targets or candidates |
-| `POST /v2/semantic/reload` | Atomically reload current models; empty body |
+| `POST /v2/semantic/reload` | Atomically reload current models; empty body; reload token |
 | `GET /v2/sessions` | Saved Sessions, newest updated first |
 | `GET /v2/sessions/{session_id}/frames` | Committed Frames, newest committed first |
 | `GET /v2/stores/{store_id}/sessions/{session_id}/frames/{artifact_id}` | Exact AnalysisFrame result |
@@ -274,6 +274,15 @@ may continue using the old snapshot during reload. Successful reload invalidates
 old Catalog cursors. Loads continue after a client disconnect until the load
 deadline; shutdown cancels an active worker. Response size and time limits also
 bound Catalog loading. Reload never changes saved Frames or DataFrames.
+
+### Read and reload tokens
+
+`MARIVO_API_TOKEN` authorizes every read. `POST /v2/semantic/reload` additionally
+requires `MARIVO_API_RELOAD_TOKEN`, a different Bearer token for administrative
+callers; the reload token can also read. A read token on reload returns
+`403 forbidden`. Without `MARIVO_API_RELOAD_TOKEN` the service starts with reload
+disabled, and a reload token equal to the read token is rejected at startup. The
+Catalog worker inherits neither token.
 
 ### Semantic versions
 

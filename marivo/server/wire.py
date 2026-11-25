@@ -17,6 +17,7 @@ ErrorCode: TypeAlias = (
     ResultErrorCode
     | Literal[
         "unauthorized",
+        "forbidden",
         "origin_not_allowed",
         "not_found",
         "invalid_cursor",
@@ -42,6 +43,7 @@ STATUS: dict[ErrorCode, int] = {
     "catalog_load_in_progress": 409,
     "invalid_parameter": 400,
     "unauthorized": 401,
+    "forbidden": 403,
     "origin_not_allowed": 403,
     "not_found": 404,
     "invalid_cursor": 409,

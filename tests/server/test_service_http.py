@@ -34,6 +34,8 @@ from marivo.analysis.materialization.terminal_store import manifest
 from tests.analysis.materialization.terminal_recovery_worker import method_result
 
 _TOKEN = "test-admin-token"
+_RELOAD_TOKEN = "test-reload-token"
+_DEFAULT = "<default bearer>"
 _ORIGIN = "https://analysis.example.test"
 _MANAGED_MODEL_DIR = ".test-granite"
 
@@ -50,7 +52,7 @@ class Request(Protocol):
         path: str,
         *,
         method: str = "GET",
-        bearer: str | None = _TOKEN,
+        bearer: str | None = _DEFAULT,
         headers: Mapping[str, str] | None = None,
         body: bytes | None = None,
     ) -> Reply: ...
@@ -84,12 +86,17 @@ def server(
     root: Path,
     *args: str,
     token: str = _TOKEN,
+    reload_token: str | None = _RELOAD_TOKEN,
     context: ssl.SSLContext | None = None,
     setup: str = "",
 ) -> Iterator[Request]:
     process = subprocess.Popen(
         _serve_command(root, *args, setup=setup),
-        env={**os.environ, "MARIVO_API_TOKEN": token},
+        env={
+            **{k: v for k, v in os.environ.items() if k != "MARIVO_API_RELOAD_TOKEN"},
+            "MARIVO_API_TOKEN": token,
+            **({} if reload_token is None else {"MARIVO_API_RELOAD_TOKEN": reload_token}),
+        },
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
@@ -115,10 +122,17 @@ def server(
             path: str,
             *,
             method: str = "GET",
-            bearer: str | None = token,
+            bearer: str | None = _DEFAULT,
             headers: Mapping[str, str] | None = None,
             body: bytes | None = None,
         ) -> Reply:
+            if bearer == _DEFAULT:
+                # Only the administrative reload route uses the separate reload token.
+                bearer = (
+                    reload_token
+                    if path == "/v2/semantic/reload" and reload_token is not None
+                    else token
+                )
             if context is None:
                 connection = http.client.HTTPConnection(ready["host"], ready["port"], timeout=35)
             else:
@@ -136,6 +150,7 @@ def server(
                 response = connection.getresponse()
                 payload = response.read()
                 assert token.encode() not in payload
+                assert reload_token is None or reload_token.encode() not in payload
                 decoded: object = json.loads(payload) if payload else None
                 assert decoded is None or isinstance(decoded, dict)
                 return (
@@ -159,6 +174,7 @@ def server(
         else:
             assert not stdout
             assert token not in stderr
+            assert reload_token is None or reload_token not in stderr
         assert process.returncode in (0, -15)
 
 
@@ -1567,3 +1583,38 @@ def test_http_reports_catalog_session_and_frame_semantic_versions(tmp_path: Path
             == ms.load(workspace_dir=tmp_path).version
         )
         assert _ok(request("/v2/info"))["catalog"]["version"] != current
+
+
+def test_reload_requires_the_separate_reload_token(tmp_path: Path) -> None:
+    _models(tmp_path, "before")
+    with server(tmp_path) as request:
+        spec = _ok(request("/v2/openapi.json"))
+        reload_spec = spec["paths"]["/v2/semantic/reload"]["post"]
+        assert reload_spec["security"] == [{"ReloadBearer": []}]
+        assert "ReloadBearer" in spec["components"]["securitySchemes"]
+        _ok(request("/v2/semantic/objects?limit=1"))
+        denied = _error(
+            request("/v2/semantic/reload", method="POST", bearer=_TOKEN), 403, "forbidden"
+        )
+        assert "reload token" in denied["message"]
+        _schema(spec, "Error403", {"error": denied})
+        _ok(request("/v2/semantic/reload", method="POST", bearer=_RELOAD_TOKEN))
+        # The reload token also reads; neither token is echoed in any response.
+        _ok(request("/v2/semantic/objects?limit=1", bearer=_RELOAD_TOKEN))
+        _error(request("/v2/semantic/reload", method="POST", bearer="wrong"), 401, "unauthorized")
+    with server(tmp_path, reload_token=None) as request:
+        _ok(request("/v2/semantic/objects?limit=1"))
+        disabled = _error(request("/v2/semantic/reload", method="POST"), 403, "forbidden")
+        assert "disabled" in disabled["message"]
+    base = {k: v for k, v in os.environ.items() if k != "MARIVO_API_RELOAD_TOKEN"}
+    for reload_value in (_TOKEN, "bad token"):
+        failed = subprocess.run(
+            _serve_command(tmp_path),
+            env={**base, "MARIVO_API_TOKEN": _TOKEN, "MARIVO_API_RELOAD_TOKEN": reload_value},
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+        assert failed.returncode != 0 and failed.stdout == "", failed.stderr
+        assert "MARIVO_API_RELOAD_TOKEN" in failed.stderr.splitlines()[-1]
+        assert _TOKEN not in failed.stderr

@@ -20,6 +20,8 @@ from marivo.server import granite_model as granite_assets
 from marivo.server.http import ReadApplication
 from marivo.server.wire import API_VERSION, Limits
 
+_TOKEN = r"[A-Za-z0-9._~+/=-]+"
+
 
 def _origin(value: str) -> bytes:
     try:
@@ -58,8 +60,16 @@ def serve(
     import uvicorn  # noqa: PLC0415 - Only the serve command needs the API extra.
 
     token = os.environ.get("MARIVO_API_TOKEN", "")
-    if re.fullmatch(r"[A-Za-z0-9._~+/=-]+", token) is None:
+    if re.fullmatch(_TOKEN, token) is None:
         raise ValueError("Set MARIVO_API_TOKEN to a valid administrator-configured Bearer token.")
+    reload_token = os.environ.get("MARIVO_API_RELOAD_TOKEN")
+    if reload_token is not None and (
+        re.fullmatch(_TOKEN, reload_token) is None or reload_token == token
+    ):
+        raise ValueError(
+            "Set MARIVO_API_RELOAD_TOKEN to a valid Bearer token different from "
+            "MARIVO_API_TOKEN, or unset it to disable Catalog reload."
+        )
     if not 0 <= port <= 65535:
         raise ValueError("--port must be an integer from 0 through 65535.")
     if (certfile is None) != (keyfile is None):
@@ -79,6 +89,7 @@ def serve(
         token.encode("ascii"),
         allowed_origins,
         limits,
+        reload_token=None if reload_token is None else reload_token.encode("ascii"),
         granite_model=granite_model,
         granite_cache_dir=granite_cache_dir,
     )

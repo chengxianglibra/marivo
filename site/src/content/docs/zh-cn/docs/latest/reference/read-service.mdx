@@ -126,7 +126,7 @@ marivo serve --project-root /srv/sales-project --host 0.0.0.0 --port 8765 \
 | `GET /v2/semantic/objects/{id}/datasource-properties` | 当前 Catalog 快照中允许公开的数据源配置 |
 | `POST /v2/semantic/objects/batch` | 按请求顺序返回最多 16 个当前语义定义，缺失项逐项报告 `not_found`；响应上限 1 MiB |
 | `GET /v2/help` | 按重复的 `target` 参数返回最多 12 个实时 Help 页面及其链接目标或候选 |
-| `POST /v2/semantic/reload` | 原子重载当前模型，请求体为空 |
+| `POST /v2/semantic/reload` | 原子重载当前模型，请求体为空，需重载 token |
 | `GET /v2/sessions` | 已保存 Session，按更新时间倒序 |
 | `GET /v2/sessions/{session_id}/frames` | 已提交 Frame，按提交时间倒序 |
 | `GET /v2/stores/{store_id}/sessions/{session_id}/frames/{artifact_id}` | 精确 AnalysisFrame |
@@ -222,6 +222,13 @@ curl -H "Authorization: Bearer $MARIVO_API_TOKEN" \
 已有加载进行时返回 `409 catalog_load_in_progress`。重载期间可继续读取旧快照；成功重载
 使旧 Catalog 游标失效。客户端断开后加载继续至加载期限，服务关闭时取消活动 worker。
 响应大小和时间限制也约束 Catalog 加载。重载不改变任何已保存 Frame 或 DataFrame。
+
+### 读取与重载 token
+
+`MARIVO_API_TOKEN` 授权所有读取。`POST /v2/semantic/reload` 还需要 `MARIVO_API_RELOAD_TOKEN`，
+这是供管理调用方使用的另一个 Bearer token，它同样可以读取。用读取 token 调用重载返回
+`403 forbidden`。未设置 `MARIVO_API_RELOAD_TOKEN` 时服务照常启动但禁用重载；重载 token
+与读取 token 相同时启动失败。Catalog worker 不继承任何 token。
 
 ### 语义版本
 

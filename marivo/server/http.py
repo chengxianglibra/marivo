@@ -310,10 +310,12 @@ class ReadApplication:
         origins: frozenset[bytes],
         limits: Limits,
         *,
+        reload_token: bytes | None = None,
         granite_model: Path,
         granite_cache_dir: Path | None = None,
     ) -> None:
         self.root = root
+        self.reload_token = reload_token
         self.frames = FrameReads(root)
         self.catalog = CatalogReads(
             root,
@@ -387,7 +389,14 @@ class ReadApplication:
                 return
             auth = headers.get(b"authorization", [])
             scheme, _, token = auth[0].partition(b" ") if len(auth) == 1 else (b"", b"", b"")
-            if scheme.lower() != b"bearer" or not hmac.compare_digest(token, self.token):
+            reloader = (
+                scheme.lower() == b"bearer"
+                and self.reload_token is not None
+                and hmac.compare_digest(token, self.reload_token)
+            )
+            if not reloader and (
+                scheme.lower() != b"bearer" or not hmac.compare_digest(token, self.token)
+            ):
                 cors.append((b"www-authenticate", b"Bearer"))
                 raise ServiceError(
                     "unauthorized",
@@ -397,6 +406,18 @@ class ReadApplication:
                     HELP,
                 )
             route, params = _route(scope["path"], scope["method"])
+            if route.name == "reload" and not reloader:
+                raise ServiceError(
+                    "forbidden",
+                    "Catalog reload requires the reload token."
+                    if self.reload_token is not None
+                    else "Catalog reload is disabled on this service.",
+                    "authorization",
+                    "Send the MARIVO_API_RELOAD_TOKEN Bearer token from the administrative caller."
+                    if self.reload_token is not None
+                    else "Ask the administrator to start the service with MARIVO_API_RELOAD_TOKEN.",
+                    HELP,
+                )
             operation = route.name
             query = _query(route, scope["query_string"])
             targets = _help_targets(route, scope["query_string"]) if route.name == "help" else ()

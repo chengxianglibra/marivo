@@ -143,6 +143,8 @@ ROUTES = (
         "Reload the semantic Catalog",
         method="POST",
         description=(
+            "Requires the reload token (MARIVO_API_RELOAD_TOKEN); the read token returns 403 "
+            "forbidden, and a service started without a reload token disables reload. "
             "Send an empty body to load the Catalog and update vectors for new or changed search "
             "text. An active load returns 409 catalog_load_in_progress. The service owns the load, "
             "which continues after a client disconnect until its deadline. Saved results remain fixed."
@@ -728,6 +730,7 @@ def openapi() -> JsonObject:
                 "summary": route.summary,
                 **({"description": route.description} if route.description else {}),
                 "parameters": params,
+                **({"security": [{"ReloadBearer": []}]} if route.name == "reload" else {}),
                 **(
                     {
                         "requestBody": {
@@ -746,7 +749,18 @@ def openapi() -> JsonObject:
         "info": {"title": "Marivo project data service", "version": MARIVO_VERSION},
         "security": [{"Bearer": []}],
         "components": {
-            "securitySchemes": {"Bearer": {"type": "http", "scheme": "bearer"}},
+            "securitySchemes": {
+                "Bearer": {
+                    "type": "http",
+                    "scheme": "bearer",
+                    "description": "Read token (MARIVO_API_TOKEN) or the reload token.",
+                },
+                "ReloadBearer": {
+                    "type": "http",
+                    "scheme": "bearer",
+                    "description": "Reload token (MARIVO_API_RELOAD_TOKEN).",
+                },
+            },
             "schemas": dict(schemas.items()),
         },
         "paths": paths,

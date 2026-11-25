@@ -249,7 +249,8 @@ def _command_parser() -> tuple[argparse.ArgumentParser, argparse.ArgumentParser]
         help=f"Time budget per read, in seconds (default {DEFAULT_SECONDS})",
     )
     serve_parser.epilog = (
-        "Set MARIVO_API_TOKEN in the environment for result and semantic reads. "
+        "Set MARIVO_API_TOKEN in the environment for result and semantic reads, and "
+        "MARIVO_API_RELOAD_TOKEN (a different token) to allow POST /v2/semantic/reload. "
         "The default vector search model is prepared at startup. "
         "See marivo help analysis.results.service.http."
     )
