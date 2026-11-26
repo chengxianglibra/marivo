@@ -40,6 +40,7 @@ from marivo.analysis.session.core import Session
 from marivo.datasource.engines.calendar_relations import CalendarData, memory_calendar
 from marivo.datasource.runtime import backends as backends
 from marivo.datasource.runtime.adapters import SourceSession
+from marivo.datasource.spi import DatasourceConnectionConfig
 from marivo.semantic._expression_values import DimensionExpression, NumericMetric, RowPredicate
 from marivo.semantic.catalog_model.objects import Entity
 from marivo.semantic.errors import SemanticExpressionError
@@ -445,8 +446,85 @@ def test_independent_roots_across_datasources(
     two = catalog_value(session.catalog, "sales.two.amount", kind="measure")
     assert isinstance(one, (ms.RowExpression, ms.MetricExpression))
     assert isinstance(two, (ms.RowExpression, ms.MetricExpression))
-    result = compute(session, {"net": one.sum() - two.sum()})
-    assert result.table["value.0"].tolist() == [7]
+    first = session.observe({"one": one.sum()})
+    second = session.observe({"two": two.sum()})
+    net = session.observe({"net": one.sum() - two.sum()})
+    alignment = first.align(second, on=())
+    pending_keys = session.frame(session.population_from(first, on=()))
+    literal = session.values(columns={"value": None}, rows=(((), {"value": 1}),))
+
+    def forbid_source(*args: object, **kwargs: object) -> None:
+        pytest.fail("Dependency discovery attempted to open a source")
+
+    outputs = {"first": first, "second": second, "net": net, "literal": literal}
+    with monkeypatch.context() as blocked:
+        blocked.setattr(DatasourceConnectionConfig, "operation", forbid_source)
+        assert {name: mv.required_datasources(frame) for name, frame in outputs.items()} == {
+            "first": frozenset({"one"}),
+            "second": frozenset({"two"}),
+            "net": frozenset({"one", "two"}),
+            "literal": frozenset(),
+        }
+        assert mv.required_datasources(alignment) == frozenset({"one", "two"})
+        assert mv.required_datasources(pending_keys) == frozenset({"one"})
+        backing = pending_keys._backing
+        assert isinstance(backing, ExpressionFrameBacking)
+        assert isinstance(backing.root, SourceFrameBinding)
+        incomplete = mv.AnalysisFrame._from_expression(
+            pending_keys._local,
+            pending_keys._schema,
+            replace(backing.root, frame_key_inputs=()),
+        )
+        with pytest.raises(AnalysisError) as caught:
+            mv.required_datasources(incomplete)
+        assert first._input_id in (caught.value.received or "")
+
+    trace = capture_source(monkeypatch)
+    assert net.persist().to_pandas()["net"].tolist() == [7]
+    assert {owner.datasource.semantic_id for owner in trace.owners} == {"one", "two"}
+
+
+def test_source_requirements_reject_an_unresolved_datasource(
+    prepared_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    amount = catalog_value(prepared_session.catalog, "sales.orders.amount", kind="measure")
+    frame = prepared_session.observe({"sum": amount.sum()})
+    backing = frame._backing
+    assert isinstance(backing, ExpressionFrameBacking)
+    assert isinstance(backing.root, SourceFrameBinding)
+    monkeypatch.delitem(backing.root.state.registry.datasources, "warehouse")
+
+    def forbid_source(*args: object, **kwargs: object) -> None:
+        pytest.fail("Unresolved dependencies attempted to open a source")
+
+    monkeypatch.setattr(DatasourceConnectionConfig, "operation", forbid_source)
+    with pytest.raises(AnalysisError) as caught:
+        mv.required_datasources(frame)
+    assert "warehouse" in (caught.value.received or "")
+    repair = caught.value.repair
+    assert repair is not None
+    assert repair.help_target.canonical_id == "required_datasources"
+
+
+def test_source_requirements_reject_a_missing_observation_binding(
+    prepared_session: Session,
+) -> None:
+    amount = catalog_value(prepared_session.catalog, "sales.orders.amount", kind="measure")
+    frame = prepared_session.observe({"sum": amount.sum()})
+    backing = frame._backing
+    assert isinstance(backing, ExpressionFrameBacking)
+    binding = backing.root
+    assert isinstance(binding, SourceFrameBinding)
+    graph = replace(binding.graph, signature=replace(binding.graph.signature, observation=None))
+    incomplete = mv.AnalysisFrame._from_expression(
+        frame._local, frame._schema, replace(binding, graph=graph)
+    )
+
+    for resolve in (lambda: mv.required_datasources(incomplete), incomplete.compute):
+        with pytest.raises(AnalysisError) as caught:
+            resolve()
+        assert caught.value.repair is not None
+        assert caught.value.repair.help_target.canonical_id == "required_datasources"
 
 
 def test_civil_date_rejects_partial_business_day_boundary(prepared_session: Session) -> None:

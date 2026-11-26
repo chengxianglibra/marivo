@@ -63,6 +63,7 @@ if TYPE_CHECKING:
     from marivo.analysis.dsl.population import in_population as in_population
     from marivo.analysis.dsl.population import membership as membership
     from marivo.analysis.dsl.population import product as product
+    from marivo.analysis.dsl.source_requirements import required_datasources as required_datasources
     from marivo.analysis.dsl.temporal import CalendarAxis as CalendarAxis
     from marivo.analysis.materialization.carriers.frame_page import (
         FrameCalendarPeriod as FrameCalendarPeriod,

@@ -22,6 +22,7 @@ from marivo.analysis.dsl.population import identity as identity
 from marivo.analysis.dsl.population import in_population as in_population
 from marivo.analysis.dsl.population import membership as membership
 from marivo.analysis.dsl.population import product as product
+from marivo.analysis.dsl.source_requirements import required_datasources as required_datasources
 from marivo.analysis.dsl.temporal import CalendarAxis as CalendarAxis
 from marivo.analysis.dsl.windows import all_history as all_history
 from marivo.analysis.dsl.windows import since as since
@@ -236,6 +237,7 @@ __all__ = [
     "persist_dataframe",
     "product",
     "read_dataframe",
+    "required_datasources",
     "row_count",
     "session",
     "since",

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING, NoReturn
+
 from marivo._definition.expressions import (
     DeclaredMetricRef,
 )
@@ -23,9 +25,15 @@ from marivo.analysis.binding.coordinates import identity_projection
 from marivo.analysis.binding.graph import BoundGraph, read_input_graph
 from marivo.analysis.materialization.population_preparation import population_entities
 from marivo.analysis.materialization.source_qualification import _route_gap
+from marivo.analysis.model.errors import reject
+from marivo.analysis.model.execution_errors import MaterializationError
+from marivo.datasource.spi import JsonSourceIR, json_source_param_names
 from marivo.semantic.spi import (
     CompiledSemanticState,
 )
+
+if TYPE_CHECKING:
+    from marivo.datasource.spi import DatasourceIR
 
 
 def _query_populations(graph: BoundGraph) -> tuple[PopulationDependency, ...]:
@@ -59,10 +67,32 @@ def _query_populations(graph: BoundGraph) -> tuple[PopulationDependency, ...]:
     return tuple(populations.values())
 
 
-def _query_entities(graph: BoundGraph, state: CompiledSemanticState) -> tuple[str, ...]:
+def _require_frame_key_input(
+    population: PopulationDependency, frame_key_inputs: frozenset[str]
+) -> None:
+    if (
+        isinstance(population, PopulationProgram)
+        and isinstance(population.root, (FrameKeys, AttributeKeys))
+        and population.root.input_id not in frame_key_inputs
+    ):
+        reject(
+            "the captured Frame for every key dependency",
+            f"missing Frame input {population.root.input_id!r}",
+            "Build the Population and its consumer with the Frame in its owning Session.",
+            "analysis.required_datasources",
+            canonical_id="required_datasources",
+        )
+
+
+def query_entities(
+    graph: BoundGraph,
+    state: CompiledSemanticState,
+    *,
+    frame_key_inputs: frozenset[str] | None = None,
+) -> tuple[str, ...]:
     """Resolve every required Entity before opening connections."""
     if isinstance(graph.root, ReadQuery):
-        return _query_entities(read_input_graph(graph), state)
+        return query_entities(read_input_graph(graph), state, frame_key_inputs=frame_key_inputs)
     if isinstance(graph.root, ResultQuery):
         return tuple(
             dict.fromkeys(
@@ -73,8 +103,16 @@ def _query_entities(graph: BoundGraph, state: CompiledSemanticState) -> tuple[st
         )
 
     observation = graph.signature.observation
+    if observation is None:
+        reject(
+            "a bound observation for source dependency discovery",
+            "missing observation binding",
+            "Rebuild the observation or Population Frame in its owning Session.",
+            "query.source_dependencies",
+            canonical_id="required_datasources",
+        )
     entities: dict[str, None] = {}
-    for contribution in () if observation is None else observation.contributions:
+    for contribution in observation.contributions:
         root = contribution.root.ref.path
         entities[root] = None
         for read in (
@@ -103,5 +141,44 @@ def _query_entities(graph: BoundGraph, state: CompiledSemanticState) -> tuple[st
                     "Reduce independent datasource roots separately before combining Metrics.",
                 )
     for population in _query_populations(graph):
+        if frame_key_inputs is not None:
+            _require_frame_key_input(population, frame_key_inputs)
         entities.update(dict.fromkeys(population_entities(population, state)))
     return tuple(entities)
+
+
+def query_datasources(
+    entities: tuple[str, ...], state: CompiledSemanticState
+) -> dict[str, DatasourceIR]:
+    """Resolve closed datasource declarations in first-use order without I/O."""
+    registry = state.registry
+    datasources: dict[str, DatasourceIR] = {}
+    for path in entities:
+        try:
+            entity = registry.entities[path]
+            datasource = registry.datasources[entity.datasource]
+        except KeyError as error:
+            reject_missing_source_definition(error.args[0])
+        if isinstance(entity.source, JsonSourceIR):
+            missing = json_source_param_names(entity.source)
+            if missing:
+                raise MaterializationError(
+                    expected=f"{path}: concrete values for every JSON request parameter",
+                    received=f"{path}: missing_parameters={missing!r}",
+                    repair=f"Replace md.source_param(...) placeholders {missing!r} with concrete non-secret values in {path}'s md.json(query_params=..., body=...) definition; Analysis consumes complete source definitions. No request was sent.",
+                    stage="execute_preparation",
+                    help_target="analysis_frame.persist",
+                )
+        datasources[entity.datasource] = datasource
+    return datasources
+
+
+def reject_missing_source_definition(key: object) -> NoReturn:
+    """Explain a missing dependency in the captured semantic graph."""
+    reject(
+        "captured declarations for every required datasource",
+        f"missing captured definition {key!r}",
+        "Restore the missing declaration in the owning semantic version and rebuild the Frame before dispatching it.",
+        "query.source_dependencies",
+        canonical_id="required_datasources",
+    )

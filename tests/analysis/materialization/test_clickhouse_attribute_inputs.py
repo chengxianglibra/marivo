@@ -100,7 +100,11 @@ def test_clickhouse_attribute_input_carriers(
                 {"n": metric}, where=session.time_scope(start="2026-10-22", end="2026-10-25")
             ).compute()
             trace = capture_source(monkeypatch)
-            level = current.attribute(by=(tenant,)).compute().to_pandas()
+            pending = current.attribute(by=(tenant,))
+            assert mv.required_datasources(current) == frozenset()
+            assert mv.required_datasources(pending) == frozenset({"warehouse"})
+            assert not trace.owners and not trace.native_sql
+            level = pending.compute().to_pandas()
             assert level["contribution.n"].tolist() == [2, 1]
             compared = current.compare({"baseline": mv.baseline(baseline)}).compute()
             if shape == "enum8":

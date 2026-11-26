@@ -94,6 +94,8 @@ An `AnalysisFrame` may be a pending expression, completed in-memory data, or a s
 
 On a saved Frame, `session_id` and `artifact_id` identify the committed result. `show()` displays evaluation/commit times, actual-read summaries and all fixed rows without reading method payloads. `source_reads` exposes actual source reads consumed by this result; supported contribution analyses retain original explanations in `method_facts`. Pending and memory Frames require explicit `persist()` before source_reads access; the property never executes or saves a result.
 
+Before materializing an output, call `mv.required_datasources(frame)` for the declared datasource IDs. The lookup opens no source connections and resolves no credentials. Fixed derivations yield an empty set. Explicit attribution can require fresh reads. Follow the `AnalysisError` repair for unresolved dependencies or missing JSON request parameters before dispatch. See `analysis.required_datasources` in Live Help.
+
 ```python
 saved = pending.persist()
 for read in saved.source_reads:

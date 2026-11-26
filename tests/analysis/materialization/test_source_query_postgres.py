@@ -69,6 +69,8 @@ def test_postgres_terminal_field_relation(
         else source
     )
     trace = capture_source(monkeypatch)
+    assert mv.required_datasources(query) == frozenset({"warehouse"})
+    assert not trace.owners and not trace.native_sql
     result = query.compute().to_pandas()
     assert len(result) == (1 if operation == "where" else 2 if operation == "string_top" else 4)
     if operation == "where":

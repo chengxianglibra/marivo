@@ -88,6 +88,8 @@ print(saved.description)
 
 保存的 Frame 上，`session_id` 和 `artifact_id` 标识已提交结果。`show()` 展示计算与提交时间、实际读取摘要和全部固定数据，不读取方法载荷。`source_reads` 提供当前结果消费的实际源读取；受支持的贡献分析通过 `method_facts` 保留原始方法说明。待执行和内存 Frame 需要显式 `persist()` 才能读取 `source_reads`，属性访问不会自动执行或保存。
 
+物化前可用 `mv.required_datasources(frame)` 查询每个输出所需的已声明数据源 ID。查询期间数仓连接和凭证解析次数均为零。固定结果的普通派生返回空集，显式归因可能需要新读源。依赖未解析或 JSON 请求参数缺失时，按 `AnalysisError` 的指引修复后再派发。具体契约见 Live Help 的 `analysis.required_datasources`。
+
 ```python
 saved = pending.persist()
 for read in saved.source_reads:

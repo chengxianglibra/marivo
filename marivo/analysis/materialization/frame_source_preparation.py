@@ -51,7 +51,7 @@ from marivo.analysis.materialization.key_predicate_pushdown import push_source_k
 from marivo.analysis.materialization.native_calendar import bind_pandas_calendars
 from marivo.analysis.materialization.optimization import optimize_lowered_source
 from marivo.analysis.materialization.prepared_sources import PreparedSources
-from marivo.analysis.materialization.query_source_dependencies import _query_entities
+from marivo.analysis.materialization.query_source_dependencies import query_entities
 from marivo.analysis.materialization.query_sources import (
     open_query_sources,
     prepare_source_free_populations,
@@ -346,7 +346,7 @@ class _FrameSourcePreparation:
         checked_inputs: dict[str, StageOutput],
     ) -> tuple[BoundGraph, PreparedSources | None, dict[str, DataSchema], tuple[SourceSchema, ...]]:
         if input_id in self.captured.games:
-            for entity in _query_entities(binding.graph, binding.state):
+            for entity in query_entities(binding.graph, binding.state):
                 physical = normalize_target_entity(binding.state.registry, entity).source
                 if not isinstance(physical, TableSourceIR):
                     raise AnalysisStageUnavailableError(
@@ -368,7 +368,7 @@ class _FrameSourcePreparation:
             input_id, current, binding, key_schemas, checked_inputs
         )
         prepared = None
-        if _query_entities(active_graph, binding.state):
+        if query_entities(active_graph, binding.state):
             prepared = self._open(
                 current, binding, active_graph, key_schemas, memo=memo, reuse_sources=domain_sources
             )
@@ -428,7 +428,7 @@ class _FrameSourcePreparation:
                 isinstance(
                     normalize_target_entity(binding.state.registry, path).source, TableSourceIR
                 )
-                for path in _query_entities(graph, binding.state)
+                for path in query_entities(graph, binding.state)
             )
         ):
             return None
@@ -450,7 +450,7 @@ class _FrameSourcePreparation:
         if observation is not None and observation.pending_interval is not None:
             assert self.run_interval_domain is not None
             domain = domain_graph(active_graph)
-            if _query_entities(domain, binding.state):
+            if query_entities(domain, binding.state):
                 domain_sources = self._open(current, binding, domain, key_schemas)
                 if domain_sources.graph is not None:
                     domain = domain_sources.graph

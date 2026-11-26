@@ -133,6 +133,18 @@ Ibis executes through its declared datasource and returns pandas. Fixed reads
 consume complete memory/stored data; local operations reuse existing kernels.
 There is one prepared schedule, without recursive compute or a second local SQL executor.
 
+Python hosts can call `mv.required_datasources(frame)` on each output before
+materialization. It returns a `frozenset[str]` of declared datasource IDs from
+the captured query and Frame-backed Population inputs, including sources needed
+to prepare physical schemas. The lookup opens no source connections, resolves
+no credentials and reads no result payloads. Fixed inputs and source-free
+expressions yield an empty set. An explicit attribution on a saved result can
+add fresh dependencies. An unresolved dependency or JSON request parameter
+raises `AnalysisError` with a repair. Check authorization for the returned IDs
+before running the expression. Saved `source_reads`
+continues to describe the reads recorded during execution and inherited by a
+fixed result.
+
 DuckDB HTTP JSON sources keep concrete GET/POST parameters in their semantic
 source definitions. Before acquisition, preparation checks all pending source
 dependencies for unresolved request placeholders. It then acquires each complete

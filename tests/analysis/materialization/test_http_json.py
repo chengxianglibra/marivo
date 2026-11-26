@@ -134,6 +134,8 @@ def test_closed_requests_support_observe_read_members_and_fixed_continuations(
         total = catalog_value(session.catalog, "ops.total0", kind="metric")
         pending = session.observe({"value": total, "count": entity.count()})
         pending.show()
+        assert mv.required_datasources(pending) == frozenset({"api"})
+        assert not api.requests
         fixed = pending.compute()
         assert fixed.to_pandas()[["value", "count"]].values.tolist() == [[7, 2]]
         assert len(api.requests) == 1
@@ -307,11 +309,16 @@ def test_missing_parameters_in_any_frame_fail_before_all_requests(
         second = session.observe(
             {"value": catalog_value(session.catalog, "ops.total1", kind="metric")}
         )
+        combined = first.align(second)
+        with pytest.raises(AnalysisError) as planned:
+            mv.required_datasources(combined)
         with pytest.raises(AnalysisError) as caught:
-            first.align(second).compute()
-        assert caught.value.expected and "ops.entity1" in caught.value.expected
-        assert caught.value.received and "page" in caught.value.received
-        assert caught.value.repair and "md.json" in caught.value.repair.action
+            combined.compute()
+        for error in (planned.value, caught.value):
+            assert error.expected and "ops.entity1" in error.expected
+            assert error.received and "page" in error.received
+            assert error.repair and "md.json" in error.repair.action
+        assert not api.requests
 
 
 @pytest.mark.parametrize("failure", ("http", "json", "path", "empty", "null", "type"))

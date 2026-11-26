@@ -2645,6 +2645,7 @@ import marivo.analysis as mv
 from marivo.analysis.session.core import Session
 from marivo.analysis.errors import AnalysisError
 from marivo.datasource.runtime.adapters import SourceSession
+from marivo.datasource.spi import DatasourceConnectionConfig
 from marivo.semantic.reader import SemanticProject
 os.environ['MARIVO_PROJECT_ROOT'] = sys.argv[1]
 def forbidden(*args, **kwargs):
@@ -2653,8 +2654,13 @@ with patch.object(Session, 'catalog', property(forbidden)), patch.object(SourceS
     session = mv.session.resume(sys.argv[2])
     observed = session.persisted_frame(sys.argv[3])
     report = session.persisted_frame(sys.argv[4])
+    assert mv.required_datasources(observed) == frozenset()
+    assert observed.source_reads
     assert observed.read_page().to_pandas()['q'].tolist() == [440]
-    arithmetic = observed.select({'q': observed['q'] + 1}).persist()
+    pending = observed.select({'q': observed['q'] + 1})
+    assert mv.required_datasources(pending) == frozenset()
+    arithmetic = pending.persist()
+    assert arithmetic.source_reads == observed.source_reads
     assert arithmetic.to_pandas()['q'].tolist() == [441]
     try:
         session.persisted_frame(arithmetic.artifact_id).attribute(by=(_.channel,))
@@ -2670,8 +2676,11 @@ with patch.object(Session, 'catalog', property(forbidden)), patch.object(SourceS
     copied = report.select({'twice': report['contribution.q'] * 2}).compute().persist()
     assert copied.method_facts == report.method_facts
     assert copied.to_pandas()['twice'].sum() == 880
-channel = session.catalog.get("dimension:sales.facts.channel")
-fresh = observed.compute().attribute(by=(channel,)).persist()
+with patch.object(DatasourceConnectionConfig, 'operation', forbidden):
+    channel = session.catalog.get('dimension:sales.facts.channel')
+    pending = observed.compute().attribute(by=(channel,))
+    assert mv.required_datasources(pending) == frozenset({'warehouse'})
+fresh = pending.persist()
 assert fresh.to_pandas()['contribution.q'].tolist() == [260, 180]
 assert len({r.read_id for r in fresh.source_reads} - {r.read_id for r in observed.source_reads}) == 1
 """

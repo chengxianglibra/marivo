@@ -56,8 +56,9 @@ from marivo.analysis.materialization.query_preparation import (
     prepare_population,
 )
 from marivo.analysis.materialization.query_source_dependencies import (
-    _query_entities,
     _query_populations,
+    query_datasources,
+    query_entities,
 )
 from marivo.analysis.materialization.source_qualification import _route_gap
 from marivo.analysis.materialization.source_types import (
@@ -79,10 +80,10 @@ from marivo.datasource.spi import (
     BoundSource,
     CsvSourceIR,
     DatasourceConnectionService,
+    DatasourceIR,
     JsonResponseCache,
     JsonSourceIR,
     SourceSession,
-    json_source_param_names,
     query_policy,
 )
 from marivo.semantic.spi import (
@@ -101,7 +102,7 @@ def _bind_query_entities(
     entities: dict[str, ir.Table] = {} if reuse_sources is None else dict(reuse_sources.entities)
     bounds: dict[str, BoundSource] = {} if reuse_sources is None else dict(reuse_sources.bound)
     owners: dict[str, SourceSession] = {} if reuse_sources is None else dict(reuse_sources.sources)
-    for path in _query_entities(graph, state):
+    for path in query_entities(graph, state):
         if path in entities:
             continue
         contract = normalize_target_entity(registry, path)
@@ -482,29 +483,22 @@ def prepare_source_free_populations(
     return tuple(schemas)
 
 
-def qualify_source_inputs(graph: BoundGraph, state: CompiledSemanticState) -> tuple[str, ...]:
-    """Check the closed source declarations without connections or HTTP requests."""
-    entities = _query_entities(graph, state)
+def qualify_source_inputs(
+    graph: BoundGraph, state: CompiledSemanticState
+) -> dict[str, DatasourceIR]:
+    """Resolve sources and qualify physical inputs before opening connections."""
+    entities = query_entities(graph, state)
+    datasources = query_datasources(entities, state)
     for path in entities:
         contract = normalize_target_entity(state.registry, path)
         physical = contract.source
-        datasource = state.registry.datasources[contract.datasource_ref.path]
-        if isinstance(physical, JsonSourceIR):
-            missing = json_source_param_names(physical)
-            if missing:
-                raise MaterializationError(
-                    expected=f"{path}: concrete values for every JSON request parameter",
-                    received=f"{path}: missing_parameters={missing!r}",
-                    repair=f"Replace md.source_param(...) placeholders {missing!r} with concrete non-secret values in {path}'s md.json(query_params=..., body=...) definition; Analysis consumes complete source definitions. No request was sent.",
-                    stage="execute_preparation",
-                    help_target="analysis_frame.persist",
-                )
-            if query_policy(
-                datasource.backend_type
-            ).supports_file_parameters and physical.path.lower().startswith(
-                ("http://", "https://")
-            ):
-                continue
+        datasource = datasources[contract.datasource_ref.path]
+        if (
+            isinstance(physical, JsonSourceIR)
+            and query_policy(datasource.backend_type).supports_file_parameters
+            and physical.path.lower().startswith(("http://", "https://"))
+        ):
+            continue
         if isinstance(physical, (CsvSourceIR, JsonSourceIR)) and (
             not query_policy(datasource.backend_type).supports_file_parameters
             or not _local_file(physical.path)
@@ -530,7 +524,7 @@ def qualify_source_inputs(graph: BoundGraph, state: CompiledSemanticState) -> tu
                 stage="execute_preparation",
                 help_target="analysis_frame.persist",
             )
-    return entities
+    return datasources
 
 
 @contextmanager
@@ -548,11 +542,8 @@ def open_query_sources(
     policy: OptimizationPolicy = DEFAULT_OPTIMIZATION_POLICY,
 ) -> Iterator[PreparedSources]:
     """Open sources, sharing HTTP responses only inside the caller's evaluation."""
-    entities = qualify_source_inputs(graph, state)
+    datasources = qualify_source_inputs(graph, state)
     responses = {} if json_responses is None else json_responses
-    datasources = tuple(
-        dict.fromkeys(state.registry.entities[path].datasource for path in entities)
-    )
     binding_scope = object()
     with ExitStack() as stack:
         sources: dict[str, SourceSession] = (
@@ -563,13 +554,12 @@ def open_query_sources(
                 for source in (reuse_sources.source, *reuse_sources.sources.values())
             }
         )
-        for name in datasources:
+        for name, datasource in datasources.items():
             if name in sources:
                 continue
             if shared_sessions is not None and name in shared_sessions:
                 sources[name] = shared_sessions[name]
                 continue
-            datasource = state.registry.datasources[name]
             namespace = dumps(
                 (name, datasource.backend_type, dict(datasource.fields), dict(datasource.env_refs)),
                 sort_keys=True,

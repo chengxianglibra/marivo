@@ -94,6 +94,13 @@ persists it; repeated source-expression exports can read changed data. Use
 Export options and name collisions are validated before evaluation or payload reads.
 Memory exports copy existing data; stored-root exports read saved data without
 source evaluation. ``show()``, ``schema`` and ``repr()`` remain non-evaluating.
+``mv.required_datasources(frame)`` returns a ``frozenset[str]`` of declared datasource
+IDs needed to materialize the current Frame, including schema preparation.
+It reads captured bindings without resolving credentials, opening connections or
+reading payloads. Fixed inputs and source-free expressions yield an empty set.
+Explicit attribution can add new source dependencies. An unresolved dependency or
+JSON request parameter raises ``AnalysisError`` with a repair. Call it per output
+before dispatch.
 DuckDB HTTP JSON inputs keep concrete GET/POST query and body values in their
 ``md.json(...)`` semantic source definition. Evaluation checks all pending request
 parameters before acquisition, then reuses each response across consumers and
@@ -755,6 +762,11 @@ row selection context too. Attribute weighted-mean denominators take value origi
 from weights and context origins from valid-pair selection. Valid-pair counts
 have context origins only. Direct-ratio components retain their own named Metric origins.
 Use ``marivo.help("analysis.frame_lineage")`` for fields and bounded display.
+
+Datasource requirements
+-----------------------
+
+.. autofunction:: marivo.analysis.required_datasources
 
 Fixed result publication and reading
 ------------------------------------

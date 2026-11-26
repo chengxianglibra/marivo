@@ -164,6 +164,7 @@ ANALYSIS_PUBLIC = (
     "persist_dataframe",
     "product",
     "read_dataframe",
+    "required_datasources",
     "row_count",
     "session",
     "since",

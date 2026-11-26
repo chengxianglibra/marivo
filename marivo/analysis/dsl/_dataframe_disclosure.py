@@ -1,5 +1,6 @@
-"""Native disclosure for explicit plain-table persistence and fixed references."""
+"""Native disclosure for result preparation, plain-table persistence and fixed references."""
 
+from marivo.analysis.dsl.source_requirements import required_datasources
 from marivo.analysis.materialization.carriers.dataframe_result import DataFrameResult
 from marivo.analysis.model.disclosure import (
     Descriptor,
@@ -15,8 +16,36 @@ from marivo.analysis.model.result_reference import DataFrameReference, FrameRefe
 from marivo.analysis.results import persist_dataframe, read_dataframe
 
 
+def _datasource_requirements() -> Descriptor:
+    return operation(
+        "required_datasources",
+        "mv.required_datasources",
+        required_datasources,
+        summary="Resolve declared datasource IDs for materializing one Frame.",
+        related=("analysis_frame.persist", "analysis_frame.source_reads"),
+        parameters=(P("frame", "One AnalysisFrame output to inspect.", ("analysis_frame",)),),
+        output="frozenset[str]",
+        constraints=(
+            "Inspect each output separately. Fixed inputs and source-free expressions yield an empty set. Explicit attribution can add fresh dependencies.",
+            "IDs include sources needed to prepare physical schemas. Check authorization before execution.",
+        ),
+        effects="Read captured bindings without opening sources, resolving credentials, reading payloads or materializing data.",
+        failures=(
+            "AnalysisError: follow the repair for an unresolved dependency or missing JSON request parameter before dispatch.",
+        ),
+        example=ExampleInput(
+            "import marivo.analysis as mv\nresult = mv.required_datasources(frame)",
+            ("frame",),
+            "result",
+            "frozenset[str]",
+        ),
+        discovery_group="execution",
+    )
+
+
 def provider() -> DisclosureProvider:
     descriptors: list[Descriptor] = [
+        _datasource_requirements(),
         operation(
             "persist_dataframe",
             "mv.persist_dataframe",
@@ -108,6 +137,7 @@ def provider() -> DisclosureProvider:
         "analysis.results",
         tuple(descriptors) + _reference_descriptors(),
         (
+            ExportInput("required_datasources", required_datasources, "required_datasources"),
             ExportInput("persist_dataframe", persist_dataframe, "persist_dataframe"),
             ExportInput("read_dataframe", read_dataframe, "read_dataframe"),
             ExportInput("DataFrameResult", DataFrameResult, "dataframe_result"),

@@ -31,6 +31,7 @@ REQUIRED_TARGETS = {
     "analysis_frame.compare",
     "analysis_frame.compute",
     "analysis_frame.persist",
+    "required_datasources",
     "analysis_frame.to_pandas",
     "population",
     "column",
