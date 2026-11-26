@@ -47,6 +47,7 @@ from marivo.semantic.static_check.targets import (
     normalize_target_entity,
     normalize_target_relationship,
 )
+from marivo.semantic.static_check.time_derivation import validate_time_derivations
 
 if TYPE_CHECKING:
     from marivo.semantic.expressions.ir import (
@@ -562,6 +563,7 @@ def assembly_validate(
     _validate_relationships(errors, warnings, registry, loaded_models)
 
     _validate_hour_prefixes(errors, warnings, registry, loaded_models)
+    errors.extend(validate_time_derivations(registry))
 
     _validate_time_advisories(warnings, registry, sidecar)
 

@@ -168,6 +168,11 @@ _PARAMETERS: dict[str, tuple[str, str, tuple[LiveHelpTarget, ...]]] = {
         "Omit for no status-time assertion; otherwise select the Entity's status axis and keep it fixed in additivity.",
         _links("objects.time_dimension", "ref.time_dimension"),
     ),
+    "derived_from": (
+        "TimeDimensionSymbol",
+        "Omit for an independent time field. Otherwise select the same Entity's timestamp whose day or hour each present value encodes in the target timezone.",
+        _links("objects.time_dimension", "ref.time_dimension"),
+    ),
     "sample_interval": (
         "tuple[int, minute | hour]",
         "Optional positive minute/hour source cadence. The encoding must represent the interval; missing clocks are allowed.",
@@ -334,7 +339,7 @@ _EXAMPLE_INPUTS = {
     "dimension": "orders: the constructed Entity",
     "dimension_column": "orders: the constructed Entity",
     "time_dimension": "orders: the constructed Entity",
-    "time_dimension_column": "orders: the constructed Entity",
+    "time_dimension_column": "orders: the sales.orders Entity with a declared event_ts timestamp",
     "measure": "orders: the constructed Entity",
     "measure_column": "orders: the constructed Entity",
     "metric": "orders: the constructed Entity",

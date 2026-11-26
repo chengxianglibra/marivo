@@ -601,6 +601,7 @@ class DimensionIR:
     parse: SemanticParse | None = None
     body_ast_hash: str = ""
     source_column: str | None = None
+    derived_from: str | None = None
 
     def __post_init__(self) -> None:
         if self.is_time_dimension != (self.kind == DimensionKind.TIME):
@@ -610,10 +611,12 @@ class DimensionIR:
             )
         _validate_sample_interval_value(self.sample_interval, "DimensionIR.sample_interval")
         if self.kind == DimensionKind.CATEGORICAL and (
-            self.parse is not None or self.sample_interval is not None
+            self.parse is not None
+            or self.sample_interval is not None
+            or self.derived_from is not None
         ):
             raise ValueError(
-                f"DimensionIR {self.semantic_id!r}: categorical dimension must not carry parse"
+                f"DimensionIR {self.semantic_id!r}: categorical dimension cannot declare time options"
             )
 
 

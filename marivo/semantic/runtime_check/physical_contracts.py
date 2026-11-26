@@ -10,6 +10,7 @@ import ibis.expr.types as ir
 
 from marivo._kernel.refs import Ref, SemanticKind, SemanticKindTag
 from marivo.datasource.spi import timestamp_is_instant
+from marivo.semantic.constraints import ConstraintId
 from marivo.semantic.errors import (
     DeclaredTimezoneContradiction,
     ErrorKind,
@@ -19,6 +20,7 @@ from marivo.semantic.errors import (
 )
 from marivo.semantic.ir import (
     DateParse,
+    DimensionIR,
     HourPrefixParse,
     SemanticParse,
     SnapshotVersioningIR,
@@ -31,6 +33,7 @@ from marivo.semantic.static_check.source_timezone import (
     require_source_timezone,
     source_timezone_axis,
 )
+from marivo.semantic.static_check.time_derivation import supports_time_derivation_encoding
 
 if TYPE_CHECKING:
     from marivo.semantic.static_check.registry import Registry
@@ -137,6 +140,7 @@ def validate_bound_field(value: ir.Value, *, ref: Ref[SemanticKindTag], registry
 
     if ref.kind is SemanticKind.TIME_DIMENSION:
         physical = value.type()
+        _validate_time_derivation_type(physical, registry.dimensions[ref.path], registry)
         aware = timestamp_is_instant(physical, datasource.backend_type)
         if not aware:
             require_source_timezone(
@@ -163,3 +167,35 @@ def validate_bound_field(value: ir.Value, *, ref: Ref[SemanticKindTag], registry
                 declarations.append((other, other_zone.timezone, other_zone.origin))
             if len({zone for _path, zone, _origin in declarations}) > 1:
                 raise DeclaredTimezoneContradiction(ref=ref.path, declarations=tuple(declarations))
+
+
+def _validate_time_derivation_type(
+    physical: dt.DataType, dimension: DimensionIR, registry: Registry
+) -> None:
+    path = dimension.semantic_id
+    target = dimension.derived_from is not None or registry.is_time_derivation_prefix(path)
+    if target and not supports_time_derivation_encoding(physical, dimension.parse):
+        expected = (
+            "a native DATE or a string/integer carrier matching the declared day/hour encoding"
+        )
+    elif (
+        registry.time_derivatives(path) and dimension.parse is None and not physical.is_timestamp()
+    ):
+        expected = "a timestamp source with time of day"
+    else:
+        return
+    _raise(
+        ErrorKind.BINDING_RESULT_INVALID,
+        f"Physical type conflicts with the time derivation at {path!r}.",
+        cls=SemanticRuntimeError,
+        refs=(path,),
+        location=dimension.location,
+        expected=expected,
+        received=str(physical),
+        constraint_id=ConstraintId.TIME_DIMENSION_DERIVATION,
+        repair_value=repair(
+            kind="reauthor",
+            canonical_id="time_dimension",
+            action="Correct the timestamp and target encoding, or omit derived_from and reload.",
+        ),
+    )

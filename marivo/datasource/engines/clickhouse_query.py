@@ -211,6 +211,8 @@ def query_dialect_profile(
             unsupported="ClickHouse column {column}: encoded string carrier is unsupported; use String or Enum8/Enum16 decoded values; FixedString is excluded from Attribute; Query preserves decoded string NUL padding",
         ),
         query_string_columns=query_string_columns,
+        # Ibis exposes both Date and Date32 as date; Date32 covers their union.
+        date_bounds=(date(1900, 1, 1), date(2299, 12, 31)),
         date_literal=date_literal,
         utc_day=utc_day,
         row_number=row_number,

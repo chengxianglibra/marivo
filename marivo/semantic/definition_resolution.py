@@ -152,6 +152,8 @@ class _Resolver:
             if definition.default_time is not None:
                 details.append(("default_time", f"time_dimension:{definition.default_time}"))
         elif isinstance(definition, DimensionIR):
+            if definition.derived_from is not None:
+                details.append(("derived_from", f"time_dimension:{definition.derived_from}"))
             if definition.sample_interval is not None:
                 details.append(("sample_interval", definition.sample_interval.to_token()))
             if definition.parse is not None:

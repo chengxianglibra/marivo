@@ -150,8 +150,11 @@ def _dependencies_for(
             paths.extend((definition.versioning.valid_from, definition.versioning.valid_to))
     elif isinstance(definition, (DimensionIR, MeasureIR)):
         paths.append(definition.entity)
-        if isinstance(definition, DimensionIR) and isinstance(definition.parse, HourPrefixParse):
-            paths.append(definition.parse.prefix)
+        if isinstance(definition, DimensionIR):
+            if isinstance(definition.parse, HourPrefixParse):
+                paths.append(definition.parse.prefix)
+            if definition.derived_from is not None:
+                paths.append(definition.derived_from)
         if isinstance(definition, MeasureIR):
             if isinstance(definition.additivity, SemiAdditive):
                 paths.append(definition.additivity.over)

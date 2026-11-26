@@ -12,6 +12,7 @@ from pathlib import PurePath
 from marivo._kernel.refs import Ref, RefPayloadV1, SemanticKindTag
 from marivo.datasource.spi import TableSourceIR
 from marivo.semantic.expressions.ir import CompiledExpressionSidecar
+from marivo.semantic.ir import DimensionIR
 
 _EXCLUDED_FIELDS = frozenset({"location", "python_symbol", "file", "line", "_context"})
 
@@ -29,10 +30,14 @@ def _canonical(value: object) -> object:
     if type(value) is TableSourceIR:
         return _canonical(value.to_dict())
     if dataclasses.is_dataclass(value) and not isinstance(value, type):
+        excluded = _EXCLUDED_FIELDS
+        # Unchanged declarations must retain their saved semantic-version identity.
+        if isinstance(value, DimensionIR) and value.derived_from is None:
+            excluded |= {"derived_from"}
         return {
             field.name: _canonical(getattr(value, field.name))
             for field in dataclasses.fields(value)
-            if field.name not in _EXCLUDED_FIELDS
+            if field.name not in excluded
         }
     if isinstance(value, Mapping):
         return {

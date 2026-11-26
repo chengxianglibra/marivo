@@ -160,6 +160,7 @@ class QueryDialectProfile:
     original_strings: OriginalStringPolicy | None = None
     query_string_columns: ReadStringColumns | None = None
     original_string_column: ReadStringColumn | None = None
+    date_bounds: tuple[date, date] = (date.min, date.max)
     date_literal: Callable[[date, dt.DataType], ir.Value] = _date_literal
     utc_day: Callable[[ir.DateValue, str], ir.TimestampValue] = _utc_day
     row_number: Callable[[], tuple[ir.IntegerValue, int]] = _row_number

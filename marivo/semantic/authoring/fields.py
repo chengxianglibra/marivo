@@ -484,6 +484,7 @@ def time_dimension_column(
     column: str,
     sample_interval: tuple[int, Literal["minute", "hour"]] | None = None,
     parse: SemanticParse | None = None,
+    derived_from: TimeDimensionSymbol | TimeField | None = None,
     domain: DomainSymbol | None = None,
     ai_context: AiContextValue | None = None,
 ) -> TimeDimensionSymbol:
@@ -497,6 +498,9 @@ def time_dimension_column(
         sample_interval: Optional canonical minute/hour source sampling cadence.
             Missing clock points are allowed; this does not assert complete coverage.
         parse: Optional parse variant such as ``ms.strptime(...)``.
+        derived_from: Optional TimeDimension symbol for a timestamp on the same Entity.
+            Each non-NULL target is the source instant's day or hour in the target
+            timezone. This can supply additional physical bounds for a source range.
         domain: Override the active domain namespace with a ``DomainSymbol`` returned
             by ``ms.domain(...)``. Defaults to the file's default domain.
         ai_context: Optional ``AiContextValue`` from ``ms.ai_context(...)`` with
@@ -560,6 +564,13 @@ def time_dimension_column(
         location=location,
         body_ast_hash=_compute_column_hash(column_name),
         source_column=column_name,
+        derived_from=(
+            _require_ref_id(
+                derived_from, parameter="derived_from", expected=(SemanticKind.TIME_DIMENSION,)
+            )
+            if derived_from is not None
+            else None
+        ),
     )
     _push_ir(ctx, ref, ir, ExpressionBody.for_column(column_name))
     return symbol_factory.time_dimension(ref.path)
@@ -572,6 +583,7 @@ def time_dimension(
     entity: Entity | EntitySymbol,
     sample_interval: tuple[int, Literal["minute", "hour"]] | None = None,
     parse: SemanticParse | None = None,
+    derived_from: TimeDimensionSymbol | TimeField | None = None,
     domain: DomainSymbol | None = None,
     ai_context: AiContextValue | None = None,
 ) -> Callable[[Callable[[ibis_ir.Table], ibis_ir.Value]], TimeDimensionSymbol]:
@@ -594,6 +606,9 @@ def time_dimension(
         parse: Optional parse variant. Omit for native temporal columns (the parse
             is inferred at analysis time). Use ``ms.timestamp(timezone=...)``, ``ms.strptime(format)``, or
             ``ms.hour_prefix(prefix)`` when explicit configuration is needed.
+        derived_from: Optional TimeDimension symbol for a timestamp on the same Entity.
+            Each non-NULL target is the source instant's day or hour in the target
+            timezone. A transparent source column can supply additional physical bounds.
         domain: Override the active domain namespace with a ``DomainSymbol`` returned
             by ``ms.domain(...)``. Defaults to the file's default domain.
         ai_context: Optional ``AiContextValue`` from ``ms.ai_context(...)`` with extra agent-facing hints.
@@ -666,6 +681,13 @@ def time_dimension(
             python_symbol=fn.__name__,
             location=location,
             body_ast_hash=expression_body.body_ast_hash,
+            derived_from=(
+                _require_ref_id(
+                    derived_from, parameter="derived_from", expected=(SemanticKind.TIME_DIMENSION,)
+                )
+                if derived_from is not None
+                else None
+            ),
         )
         _push_ir(ctx, ref, ir, expression_body)
         return symbol_factory.time_dimension(ref.path)

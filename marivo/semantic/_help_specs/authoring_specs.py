@@ -83,12 +83,13 @@ SPECS: tuple[AuthoringCapability, ...] = (
     _capability(
         "time_dimension",
         "marivo.semantic.authoring.fields.time_dimension",
-        "Declare a calculated time dimension on an entity.",
+        "Declare a calculated time dimension. derived_from declares a day or hour of a same-Entity timestamp. A direct physical target can bound required positive timestamp ranges.",
         output="TimeDimensionSymbol",
         inputs=(
             _parameter_input("mapping_key", "TimeDimensionName", "name", optional=True),
             _parameter_input("subject", "EntitySymbol", "entity"),
             _parameter_input("dependency", "ParseVariant", "parse", optional=True),
+            _parameter_input("dependency", "TimeDimensionSymbol", "derived_from", optional=True),
             _parameter_input(
                 "dependency", "tuple[int, minute | hour]", "sample_interval", optional=True
             ),
@@ -98,6 +99,7 @@ SPECS: tuple[AuthoringCapability, ...] = (
             "active_loader_context",
             "ast_single_return",
             "time_dimension_dtype_compat",
+            "time_dimension_derivation",
             "sample_interval_valid",
         ),
         example="@ms.time_dimension(name='log_date', entity=orders)\ndef log_date(rows):\n    return rows.log_date",
@@ -106,13 +108,14 @@ SPECS: tuple[AuthoringCapability, ...] = (
     _capability(
         "time_dimension_column",
         "marivo.semantic.authoring.fields.time_dimension_column",
-        "Declare a column-backed time dimension on an entity.",
+        "Declare a column-backed time dimension. derived_from declares a day or hour of a same-Entity timestamp and can bound its required positive ranges.",
         output="TimeDimensionSymbol",
         inputs=(
             _parameter_input("mapping_key", "TimeDimensionName", "name"),
             _parameter_input("subject", "EntitySymbol", "entity"),
             _parameter_input("dependency", "ColumnName", "column"),
             _parameter_input("dependency", "ParseVariant", "parse", optional=True),
+            _parameter_input("dependency", "TimeDimensionSymbol", "derived_from", optional=True),
             _parameter_input(
                 "dependency", "tuple[int, minute | hour]", "sample_interval", optional=True
             ),
@@ -122,9 +125,10 @@ SPECS: tuple[AuthoringCapability, ...] = (
             "active_loader_context",
             "ref_shape",
             "time_dimension_dtype_compat",
+            "time_dimension_derivation",
             "sample_interval_valid",
         ),
-        example="log_date = ms.time_dimension_column(name='log_date', entity=orders, column='log_date', parse=ms.strptime('%Y%m%d'))",
+        example="log_date = ms.time_dimension_column(\n    name='log_date', entity=orders, column='log_date',\n    parse=ms.strptime('%Y%m%d', timezone='Asia/Shanghai'),\n    derived_from=ms.ref.time_dimension('sales.orders.event_ts'),\n)",
     ),
     _capability(
         "measure",

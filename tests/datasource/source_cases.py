@@ -121,6 +121,7 @@ class SourceData:
     values: str
     clickhouse_columns: str
     rows: list[dict[str, object]]
+    clickhouse_partition_by: str | None = None
 
 
 @contextmanager
@@ -397,8 +398,14 @@ def source_case(
     monkeypatch.setenv("MARIVO_SOURCE_PROFILE_PASSWORD", password())
     with ch.connection(admin=True) as client:
         try:
+            partition = (
+                f" PARTITION BY {data.clickhouse_partition_by}"
+                if data is not None and data.clickhouse_partition_by is not None
+                else ""
+            )
             client.command(
-                f"CREATE TABLE {database}.{name} ({ch_columns}) ENGINE=MergeTree ORDER BY tuple()"
+                f"CREATE TABLE {database}.{name} ({ch_columns}) ENGINE=MergeTree{partition} "
+                "ORDER BY tuple()"
             )
             if rows:
                 client.insert(

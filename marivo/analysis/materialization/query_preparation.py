@@ -348,7 +348,7 @@ def prepare_fields(
         if projected.checks:
             _scope_projection_checks(projected, contribution, predicate_conditions)
         else:
-            _filter_encoded_ranges(projected, scope, predicate_conditions)
+            _filter_time_ranges(projected, scope, predicate_conditions)
     return PreparedFields(
         projected.table,
         tuple(projected.columns),
@@ -506,7 +506,7 @@ def _prepare_memberships(
     projected.table = table
 
 
-def _filter_encoded_ranges(
+def _filter_time_ranges(
     projected: ScalarProjection,
     scope: QueryFieldScope,
     predicate_conditions: tuple[PredicateExpression, ...],
@@ -523,14 +523,15 @@ def _filter_encoded_ranges(
     )
     guards: list[ir.BooleanValue] = []
     for read, (start, end) in _required_time_ranges(eligible).items():
-        if (
-            read.entity != contribution.root
-            or read.path
-            or read.at is not None
-            or not isinstance(registry.dimensions[read.field.ref.path].parse, HourPrefixParse)
-        ):
+        if read.entity != contribution.root or read.path or read.at is not None:
             continue
-        scope.value(read.field.ref.path, table, instant_read=True)
+        path = read.field.ref.path
+        guard = scope.derivation_guard(table, path, start, end)
+        if guard is not None:
+            guards.append(guard)
+        if not isinstance(registry.dimensions[path].parse, HourPrefixParse):
+            continue
+        scope.value(path, table, instant_read=True)
         encoded_raw, encoded_axis, encoded_authority, encoded_prefix, encoded_prefix_axis = (
             scope.time_encodings[read.field.ref.path]
         )

@@ -10,11 +10,11 @@ import ibis.expr.types as ir
 
 from marivo._definition.observations import ContributionBinding
 from marivo._kernel.numeric_types import exact_unsigned
-from marivo._kernel.refs import SemanticKind, ref
+from marivo._kernel.refs import Ref, SemanticKind, SemanticKindTag, ref
 from marivo.analysis.binding.windows import validate_date_contribution
+from marivo.analysis.compiler.derived_time import derived_time_guard
 from marivo.analysis.compiler.errors import compilation_error
 from marivo.analysis.compiler.source_time import (
-    TimePredicateUse,
     entity_engine,
     source_time,
     source_time_predicate,
@@ -24,6 +24,7 @@ from marivo.analysis.materialization.encoded_time import encoded_time
 from marivo.analysis.model.time_authority import SourceTimeAuthority
 from marivo.analysis.model.time_facts import FrameSourceTime, capture_source_times
 from marivo.datasource.spi import localize, timestamp
+from marivo.semantic.errors import SemanticError
 from marivo.semantic.spi import (
     CompiledSemanticState,
     HourPrefixParse,
@@ -72,6 +73,22 @@ class QueryFieldScope:
         self.reserved.add(name)
         return name
 
+    def _evaluate_field(
+        self, target: Ref[SemanticKindTag], owner: str, table: ir.Table
+    ) -> ir.Value:
+        state = self.state
+        body = state.sidecar.bodies.get(target)
+        if body is None:
+            numeric_failure(f"a compiled physical field for {target.path}", "missing field body")
+        return evaluate_expression_body(
+            catalog_definition_fingerprint=state.definition_fingerprint,
+            expression_sidecar=state.sidecar,
+            owning_ref=target,
+            body=body,
+            entity_refs=(ref.entity(owner),),
+            aliases=(table,),
+        )
+
     def value(
         self,
         path: str,
@@ -80,7 +97,6 @@ class QueryFieldScope:
         instant_read: bool = False,
     ) -> ir.Value:
         registry = self.registry
-        state = self.state
         is_measure = path in registry.measures
         owner = registry.measures[path].entity if is_measure else registry.dimensions[path].entity
         target = (
@@ -92,17 +108,7 @@ class QueryFieldScope:
                 else ref.dimension(path)
             )
         )
-        body = state.sidecar.bodies.get(target)
-        if body is None:
-            numeric_failure(f"a compiled physical field for {path}", "missing field body")
-        result = evaluate_expression_body(
-            catalog_definition_fingerprint=state.definition_fingerprint,
-            expression_sidecar=state.sidecar,
-            owning_ref=target,
-            body=body,
-            entity_refs=(ref.entity(owner),),
-            aliases=(table,),
-        )
+        result = self._evaluate_field(target, owner, table)
         validate_bound_field(result, ref=target, registry=registry)
         if target.kind is not SemanticKind.TIME_DIMENSION:
             result = exact_unsigned(result)
@@ -163,6 +169,49 @@ class QueryFieldScope:
                 result = encoded_time(raw, result, axis.parse.format, authority.timezone)
         return result
 
+    def _derivation_input(
+        self, table: ir.Table, path: str
+    ) -> tuple[ir.Value, TargetDimensionContract]:
+        axis = normalize_target_dimension(self.registry, path, prepared_column=path)
+        raw = self._evaluate_field(ref.time_dimension(path), axis.entity_ref.path, table)
+        return raw, axis
+
+    def derivation_guard(
+        self, table: ir.Table, source: str, start: datetime, end: datetime
+    ) -> ir.BooleanValue | None:
+        """Bind optional physical guards without registering business clock reads."""
+        registry = self.registry
+        guard = None
+        for target in registry.time_derivatives(source):
+            try:
+                raw, axis = self._derivation_input(table, target)
+                declared = effective_source_timezone(registry, axis)
+                if declared is None:
+                    continue
+                prefix, prefix_axis = (
+                    self._derivation_input(table, axis.parse.prefix)
+                    if isinstance(axis.parse, HourPrefixParse)
+                    else (None, None)
+                )
+            except SemanticError:
+                # The optional access path may be unavailable in this physical scope.
+                continue
+            condition = derived_time_guard(
+                raw,
+                axis,
+                start=start,
+                end=end,
+                zone=declared.timezone,
+                engine=entity_engine(
+                    registry, normalize_target_entity(registry, axis.entity_ref.path)
+                ),
+                prefix=prefix,
+                prefix_axis=prefix_axis,
+            )
+            if condition is not None:
+                guard = condition if guard is None else guard & condition
+        return guard
+
     def period_condition(
         self,
         time: ir.Value,
@@ -170,7 +219,7 @@ class QueryFieldScope:
         end: datetime,
         zone: str,
         *,
-        use: TimePredicateUse = "value",
+        filter_table: ir.Table | None = None,
     ) -> ir.BooleanValue:
         contribution, registry = self.contribution, self.registry
         encoding = (
@@ -190,9 +239,13 @@ class QueryFieldScope:
                 end=end,
                 prefix=prefix,
                 prefix_axis=prefix_axis,
-                use=use,
+                use="value" if filter_table is None else "filter",
             )
             if condition is not None:
+                if start is not None and filter_table is not None:
+                    guard = self.derivation_guard(filter_table, axis.ref.path, start, end)
+                    if guard is not None:
+                        condition &= guard
                 return condition
         upper = time < temporal_bound(time, end, zone)
         return upper if start is None else upper & (time >= temporal_bound(time, start, zone))

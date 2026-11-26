@@ -134,9 +134,11 @@ def _scalar_cutoff(
             day = (midnight + timedelta(days=not inclusive or point != midnight)).date()
         except OverflowError:
             return _nullable_constant(raw, False)
-        # Ibis represents both Date and Date32 as date. Only cutoffs outside
-        literal = query_dialect(engine).date_literal(day, physical)
-        return raw >= literal
+        dialect = query_dialect(engine)
+        earliest, latest = dialect.date_bounds
+        if not earliest <= day <= latest:
+            return _nullable_constant(raw, day < earliest)
+        return raw >= dialect.date_literal(day, physical)
     if isinstance(physical, dt.Timestamp):
         scale = physical.scale
         if scale is not None and scale < 6:
@@ -193,6 +195,7 @@ def _composite_cutoff(
     inclusive: bool,
     prefix_axis: TargetDimensionContract,
     engine: str,
+    nullable_value: bool,
 ) -> ir.BooleanValue | None:
     physical = raw.type()
     if not (physical.is_integer() or physical.is_string()):
@@ -221,7 +224,8 @@ def _composite_cutoff(
     on_day = at_day & ~after_day
     hour = ibis.literal(f"{tick.hour:02d}" if physical.is_string() else tick.hour, type=physical)
     result = after_day | (on_day & (raw >= hour))
-    result = ibis.ifelse(raw.isnull() | prefix.isnull(), ibis.null().cast("boolean"), result)
+    if nullable_value:
+        result = ibis.ifelse(raw.isnull() | prefix.isnull(), ibis.null().cast("boolean"), result)
     assert isinstance(result, ir.BooleanValue)
     return result
 
@@ -273,10 +277,30 @@ def _source_cutoff(
             inclusive = not strict
         else:
             point, inclusive = instant, not strict
+    return _raw_time_cutoff(value, parse, point, prefix, prefix_axis, engine, inclusive)
+
+
+def _raw_time_cutoff(
+    value: ir.Value,
+    parse: SemanticParse | None,
+    point: datetime,
+    prefix: ir.Value | None,
+    prefix_axis: TargetDimensionContract | None,
+    engine: str,
+    inclusive: bool = True,
+    *,
+    nullable_value: bool = True,
+) -> ir.BooleanValue | None:
     if isinstance(parse, HourPrefixParse):
         assert prefix is not None and prefix_axis is not None
         return _composite_cutoff(
-            value, prefix, point, inclusive=inclusive, prefix_axis=prefix_axis, engine=engine
+            value,
+            prefix,
+            point,
+            inclusive=inclusive,
+            prefix_axis=prefix_axis,
+            engine=engine,
+            nullable_value=nullable_value,
         )
     if isinstance(parse, StrptimeParse):
         return _encoded_cutoff(value, point, parse, inclusive=inclusive)

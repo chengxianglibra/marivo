@@ -48,6 +48,7 @@ class ConstraintId(StrEnum):
     METRIC_REF_EXISTS = "metric_ref_exists"
     TIME_DIMENSION_PARTITION_PUSHDOWN = "time_dimension_partition_pushdown"
     TIME_DIMENSION_DTYPE_COMPAT = "time_dimension_dtype_compat"
+    TIME_DIMENSION_DERIVATION = "time_dimension_derivation"
     RELATIONSHIP_ENDPOINTS = "relationship_endpoints"
     RELATIONSHIP_MAPPING = "relationship_mapping"
     PROJECT_ORGANIZATION = "project_organization"
@@ -391,6 +392,15 @@ CONSTRAINTS: dict[ConstraintId, Constraint] = {
         "Use ms.strptime(format, ...) for string/integer columns, ms.hour_prefix(prefix) "
         "for hour-only columns, and ms.timestamp(timezone=...) "
         "to declare a known source timezone for naive native temporal columns.",
+    ),
+    ConstraintId.TIME_DIMENSION_DERIVATION: _constraint(
+        ConstraintId.TIME_DIMENSION_DERIVATION,
+        "invalid_ref",
+        "assembly",
+        ("time_dimension", "time_dimension_column"),
+        "Each non-NULL target encodes the day or hour of a separate timestamp on the same Entity in the target's declared timezone. Use native DATE, an ordered day/hour encoding, or hour_prefix with a local date field.",
+        "A direct declaration can add a necessary physical filter to a required source time range. The original predicate and business period remain authoritative, and missing target values remain eligible.",
+        "Reference the original timestamp field in derived_from and declare the target encoding and timezone. Omit derived_from for an independently assigned date or hour such as ingestion time.",
     ),
     ConstraintId.RELATIONSHIP_ENDPOINTS: _constraint(
         ConstraintId.RELATIONSHIP_ENDPOINTS,

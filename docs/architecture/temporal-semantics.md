@@ -365,6 +365,32 @@ or corrupt required metadata fails integrity checks. Calendar coordinates do not
 
 ## Encoded event-time predicates
 
+### Direct day and hour derivatives
+
+Both TimeDimension constructors accept `derived_from` with a TimeDimension
+symbol from the same Entity. The source is a timestamp with no `derived_from`
+declaration. Each present target encodes the day or hour containing that source
+instant in the target's effective timezone. Targets support native DATE,
+ordered day/hour strings or compact integers, and `ms.hour_prefix(day)` with a
+same-Entity DATE or ordered day prefix. The hour representation inherits the
+prefix timezone. The parser or Datasource supplies the timezone for other
+targets. Loading checks the declared relationship and physical validation checks
+the carriers. The declaration supplies the row-level guarantee.
+
+A required, bounded `[start, end)` filter on a direct root clock can also compare
+the original target columns against same-type bounds. This applies to a
+TimeScope, selected calendar intervals, and explicit timestamp comparisons
+required by a top-level conjunction. The lower bound rounds down to the start
+of the first bucket and the exclusive upper bound rounds up, keeping an
+already aligned boundary. A missing target, including either half of a
+date/hour pair, remains eligible. Source membership, calendar assignment and
+`source_reads` continue to use the original source clock and business period.
+The compiler skips the additional filter for unqualified timezone endpoints,
+unproven column lineage, one-sided ranges, and comparisons inside negation or
+disjunction. Actual partition pruning depends on the native plan.
+
+### Ranges on the encoded field
+
 `ms.strptime(format)` declares an encoded source time. The ordered formats
 `%Y%m%d`, `%Y-%m-%d`, `%Y%m%d%H`, `%Y-%m-%d %H`, `%Y%m%d%H%M`,
 `%Y-%m-%d %H:%M`, `%Y%m%d%H%M%S` and `%Y-%m-%d %H:%M:%S` require valid,

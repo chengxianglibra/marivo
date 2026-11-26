@@ -21,7 +21,7 @@ from marivo._definition.types import (
 from marivo.analysis.binding.windows import validate_date_contribution
 from marivo.analysis.compiler.calendar import bind_calendar
 from marivo.analysis.compiler.observation import calendar_field
-from marivo.analysis.compiler.source_time import TimePredicateUse, entity_engine
+from marivo.analysis.compiler.source_time import entity_engine
 from marivo.analysis.materialization.date_day_keys import deferred_day_key
 from marivo.analysis.materialization.population_condition import (
     membership_time_axes,
@@ -102,7 +102,7 @@ class QueryCalendarProjection:
             and contribution.time.at is None
         ):
             time = self.scope.value(contribution.time.field.ref.path, table)
-            table = table.filter(self._selected_time(time, use="filter"))
+            table = table.filter(self._selected_time(time, filter_table=table))
         if (
             contribution.period is not None
             and not self.selected_owns_period
@@ -117,7 +117,7 @@ class QueryCalendarProjection:
                     contribution.period.start,
                     contribution.period.end,
                     self.scope.zone,
-                    use="filter",
+                    filter_table=table,
                 )
             )
         return table
@@ -133,7 +133,9 @@ class QueryCalendarProjection:
             table = table.filter(table[columns["__time_period"]])
         return table
 
-    def _selected_time(self, time: ir.Value, *, use: TimePredicateUse = "value") -> ir.BooleanValue:
+    def _selected_time(
+        self, time: ir.Value, *, filter_table: ir.Table | None = None
+    ) -> ir.BooleanValue:
         # Boolean literal seeds can produce incompatible Bool columns on older ClickHouse builds.
         condition: ir.BooleanValue | None = None
         for calendar in self.selected:
@@ -145,7 +147,7 @@ class QueryCalendarProjection:
             member: ir.BooleanValue | None = None
             for left, right in intervals:
                 predicate = self.scope.period_condition(
-                    time, left, right, calendar.timezone, use=use
+                    time, left, right, calendar.timezone, filter_table=filter_table
                 )
                 member = predicate if member is None else member | predicate
             if member is None:

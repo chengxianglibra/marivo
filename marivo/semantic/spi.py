@@ -132,6 +132,10 @@ from marivo.semantic.static_check.targets import (
     normalize_target_version_selection,
     snapshot_target_source,
 )
+from marivo.semantic.static_check.time_derivation import (
+    supports_time_derivation_encoding,
+    time_derivation_step,
+)
 from marivo.semantic.unit_algebra import (
     linear_unit,
     multiply_unit_states,
@@ -246,6 +250,8 @@ __all__ = [
     "serialize_catalog_json_value",
     "snapshot_target_source",
     "source_contribution_count",
+    "supports_time_derivation_encoding",
+    "time_derivation_step",
     "time_type_issue",
     "unit_state",
     "valid_embedding_shape",
