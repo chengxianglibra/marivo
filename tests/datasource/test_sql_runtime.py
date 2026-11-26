@@ -12,14 +12,166 @@ import marivo.datasource as md
 import marivo.semantic as ms
 from marivo._kernel import execution_log as _execution_log
 from marivo.datasource.credentials.secrets import LocalPlaintextCache
+from marivo.datasource.errors import DatasourceFieldInvalidError
 from marivo.datasource.ir import TableSourceIR
 from marivo.datasource.runtime.adapters import SourceSession
 from marivo.datasource.runtime.read_types import CompiledRead, PhysicalRequirement
+from marivo.datasource.store.authoring import MySQLSpec, PostgresSpec
 from marivo.semantic.reader import SemanticProject
 from tests.datasource.driver_audit import native_audit
-from tests.datasource.source_cases import ROWS, source_case, source_params
+from tests.datasource.source_cases import ROWS, Case, source_case, source_params
 from tests.shared_fixtures import datasource_arguments_source
 from tests.support.execution_logs import execution_records
+
+
+@pytest.mark.parametrize(
+    "backend,profile",
+    source_params((("postgres", "table"), ("mysql", "innodb-table"), ("mysql", "mariadb"))),
+    ids=("postgres", "mysql", "mariadb"),
+)
+def test_bounded_raw_sql_retains_the_query_prefix_on_native_drivers(
+    backend: str,
+    profile: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    semantic_project_factory: Callable[[dict[str, str]], SemanticProject],
+) -> None:
+    with source_case(backend, profile, tmp_path, monkeypatch) as case:
+        assert isinstance(case.source, TableSourceIR)
+        arguments = {
+            **case.session.datasource.fields,
+            **{key: md.env(value) for key, value in case.session.datasource.env_refs.items()},
+        }
+        monkeypatch.setenv("MARIVO_BOUNDED_SQL_READER", str(arguments.pop("user")))
+        arguments["user"] = md.env("MARIVO_BOUNDED_SQL_READER")
+        semantic_project_factory(
+            {
+                "datasources/warehouse.py": "import marivo.datasource as md\n"
+                + f"md.{backend}(name='warehouse',"
+                + datasource_arguments_source(arguments)
+                + ")\n",
+            }
+        )
+        source = ms.ref.datasource("warehouse")
+        table = case.source.table
+        if case.source.database is not None:
+            table = f"{case.source.database}.{table}"
+        naming = ", current_query() AS submitted_text" if backend == "postgres" else ""
+        query = f" /* native bounded retrieval */ SELECT id, tenant{naming} FROM {table}"
+        order = " ORDER BY tenant, id, revision  "
+        expected = [(10, "a"), (11, "a"), (11, "b")]
+        for predicate, budget, rows, truncated in (
+            (" WHERE 1=0", 2, [], False),
+            (" WHERE tenant='a'", 2, expected[:2], False),
+            ("", 2, expected[:2], True),
+            ("", 1, expected[:1], True),
+        ):
+            statement = query + predicate + order
+            result = md.raw_sql(
+                source,
+                statement,
+                reason="validate native bounded retrieval",
+                max_rows=budget,
+                project_root=tmp_path,
+            )
+            assert result.sql == statement
+            assert result.columns[:2] == ("id", "tenant")
+            assert set(result.types) == set(result.columns)
+            assert list(result.to_pandas().itertuples(index=False, name=None)) == [
+                (*row, statement) if backend == "postgres" else row for row in rows
+            ]
+            assert result.returned_row_count == len(rows)
+            assert result.truncated is truncated
+        complete = md.raw_sql(
+            source,
+            query + order,
+            reason="validate legacy raw SQL",
+            project_root=tmp_path,
+        )
+        assert [(row["id"], row["tenant"]) for row in complete.rows] == expected
+        assert complete.truncated is False
+        completed = [
+            event["consumed_rows"]
+            for event in execution_records(tmp_path)
+            if event["event"] == "query.completed" and event.get("purpose") == "datasource.raw_sql"
+        ]
+        assert completed == [0, 2, 3, 2, 3]
+
+        for predicate in ("", " WHERE 1=0"):
+            with pytest.raises(
+                DatasourceFieldInvalidError, match="duplicate column labels"
+            ) as caught:
+                md.raw_sql(
+                    source,
+                    "SELECT 1 AS label, 7 AS label" + predicate,
+                    reason="validate duplicate labels",
+                    max_rows=1,
+                    project_root=tmp_path,
+                )
+            assert caught.value.effect_observed is not None
+            assert caught.value.effect_observed.query_executed is True
+        legacy_duplicate = md.raw_sql(
+            source,
+            "SELECT 1 AS label, 7 AS label",
+            reason="validate legacy duplicate labels",
+            project_root=tmp_path,
+        )
+        assert legacy_duplicate.columns == ("label", "label")
+        assert legacy_duplicate.rows == ({"label": 7},)
+        _check_encoding_preflight(backend, case, tmp_path, monkeypatch)
+
+
+def _check_encoding_preflight(
+    backend: str, case: Case, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "native-encoding"
+    root.mkdir()
+    physical = case.session.datasource
+    host = str(physical.fields["host"])
+    database = str(physical.fields["database"])
+    port = physical.fields["port"]
+    assert isinstance(port, int)
+    user = md.env("MARIVO_BOUNDED_SQL_READER")
+    password = md.env(physical.env_refs["password"])
+    spec: MySQLSpec | PostgresSpec
+    if backend == "postgres":
+        monkeypatch.setenv("PGCLIENTENCODING", "LATIN1")
+        spec = PostgresSpec(
+            name="warehouse", host=host, port=port, database=database, user=user, password=password
+        )
+    else:
+        spec = MySQLSpec(
+            name="warehouse",
+            host=host,
+            port=port,
+            database=database,
+            user=user,
+            password=password,
+            extra={"charset": "latin1"},
+        )
+    md.register(spec, project_root=root)
+    source = ms.ref.datasource("warehouse")
+    with pytest.raises(DatasourceFieldInvalidError, match="cannot be encoded") as caught:
+        md.raw_sql(
+            source,
+            "SELECT '仓' AS accent",
+            reason="validate native encoding",
+            max_rows=1,
+            project_root=root,
+        )
+    assert caught.value.effect_observed is not None
+    assert caught.value.effect_observed.query_executed is False
+    assert not any(
+        event.get("purpose") == "datasource.raw_sql" for event in execution_records(root)
+    )
+    result = md.raw_sql(
+        source,
+        "SELECT 'é' AS accent",
+        reason="validate supported native characters",
+        max_rows=1,
+        project_root=root,
+    )
+    assert result.rows == ({"accent": "é"},)
 
 
 def test_scoped_http_provider_sql_audit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

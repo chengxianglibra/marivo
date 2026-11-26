@@ -35,7 +35,7 @@ from marivo.datasource.inspection.raw_sql import RawSqlResult
 from marivo.datasource.runtime.adapters import provider_for
 from marivo.datasource.runtime.session_factory import open_source_session
 from marivo.datasource.store import declarations as store
-from marivo.datasource.store.authoring import DuckDBSpec, TrinoSpec
+from marivo.datasource.store.authoring import ClickHouseSpec, DuckDBSpec, TrinoSpec
 from tests.datasource.driver_audit import native_audit
 from tests.support.execution_logs import execution_records
 from tests.support.refs import as_ref
@@ -74,7 +74,7 @@ def test_raw_sql_does_not_classify_sql_text(tmp_path: Path) -> None:
     assert result.rows == ({"marker": ";"},)
 
 
-def test_raw_sql_returns_bounded_terminal_only_result(tmp_path: Path) -> None:
+def test_raw_sql_returns_complete_terminal_only_result(tmp_path: Path) -> None:
 
     _register_raw_sql_fixture(tmp_path)
 
@@ -91,6 +91,53 @@ def test_raw_sql_returns_bounded_terminal_only_result(tmp_path: Path) -> None:
     assert result.returned_row_count == 2
     assert result.shape == (2, 2)
     assert result.returned_row_count == result.shape[0]
+    assert result.truncated is False
+
+
+@pytest.mark.parametrize("max_rows", [0, -1, True, 1.5])
+def test_raw_sql_validates_row_budget_before_selecting_datasource(max_rows: int) -> None:
+    with pytest.raises(DatasourceFieldInvalidError, match="positive integer max_rows") as caught:
+        md.raw_sql(
+            ms.ref.datasource("unregistered"), "SELECT 1", reason="check budget", max_rows=max_rows
+        )
+    assert caught.value.effect_observed is not None
+    assert caught.value.effect_observed.query_executed is False
+
+
+@pytest.mark.parametrize(
+    "spec",
+    [
+        DuckDBSpec(name="bounded", path=":memory:"),
+        ClickHouseSpec(name="bounded", host="fixture.invalid"),
+        TrinoSpec(
+            name="bounded", host="fixture.invalid", catalog="fixture", user=md.env("A5_UNUSED")
+        ),
+    ],
+    ids=("duckdb", "clickhouse", "trino"),
+)
+def test_raw_sql_rejects_buffered_drivers_before_connection(
+    spec: DuckDBSpec | ClickHouseSpec | TrinoSpec, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    md.register(spec, project_root=tmp_path)
+
+    def forbidden_connection(root: Path | None) -> None:
+        pytest.fail("an unsupported bounded read must fail before opening the datasource")
+
+    monkeypatch.setattr(manage_mod, "DatasourceConnectionService", forbidden_connection)
+    with pytest.raises(
+        DatasourceSourceCapabilityError, match="does not support bounded raw SQL"
+    ) as caught:
+        md.raw_sql(
+            ms.ref.datasource("bounded"),
+            "SELECT 1",
+            reason="verify row budget",
+            max_rows=2,
+            project_root=tmp_path,
+        )
+    assert caught.value.effect_observed is not None
+    assert caught.value.effect_observed.query_executed is False
+    assert caught.value.repair is not None
+    assert caught.value.repair.help_target.canonical_id == "raw_sql"
 
 
 def test_raw_sql_works_after_inspect_table_on_same_duckdb_file(tmp_path: Path) -> None:

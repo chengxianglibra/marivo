@@ -191,10 +191,16 @@ Metadata & sources
 Results
 -------
 
-``md.raw_sql(...)`` returns the complete terminal query result as ``RawSqlResult``.
-Its ``returned_row_count`` equals ``shape[0]`` and ``len(rows)``; this is the
-query's result count, not necessarily full-source cardinality. Put an explicit
-limit in the SQL when appropriate. Ordered ``columns`` and isolated ``to_pandas()`` are
+``md.raw_sql(...)`` returns a terminal ``RawSqlResult`` containing the full
+query result by default. With a positive ``max_rows=N``, PostgreSQL (psycopg)
+and MySQL or MariaDB (PyMySQL) pull at most N+1 rows. The result retains at most
+N, and ``truncated`` is true only when row N+1 was observed. Other drivers
+reject a requested bound before submission. Both paths submit the original SQL.
+Bounded results require distinct output column labels.
+``returned_row_count`` equals ``shape[0]`` and ``len(rows)``. For a truncated
+result, the total query row count is unknown. A result-row budget leaves source
+scan cost and memory per row dependent on the query. Ordered ``columns`` and
+isolated ``to_pandas()`` are
 available, but ``RawSqlResult`` has no ``contract()``, typed affordances, or
 typed-analysis re-entry.
 

@@ -16,6 +16,7 @@ import ibis.expr.schema as sch
 import ibis.expr.types as ir
 from ibis.backends import BaseBackend
 
+from marivo.datasource.engines._postgres_raw_sql import read_bounded_raw_sql
 from marivo.datasource.engines.aggregate_policy import POSTGRES_AGGREGATES
 from marivo.datasource.engines.base import (
     AuthoringCapabilities,
@@ -609,4 +610,5 @@ PROFILE = EngineProfile(
     translate_strptime_format=python_to_postgres_strptime,
     datetime_decode_policy="local_naive_label",
     native_query_timeout=native_query_timeout,
+    read_bounded_raw_sql=read_bounded_raw_sql,
 )

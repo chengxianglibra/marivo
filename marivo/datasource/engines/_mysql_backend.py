@@ -26,14 +26,19 @@ from ibis.backends import BaseBackend
 from ibis.backends.sql.compilers.mysql import compiler
 from ibis.formats.pandas import PandasData
 from pymysql import ProgrammingError
-from pymysql.connections import Connection
+from pymysql.connections import Connection, MySQLResult
 from pymysql.constants import ER
 from pymysql.converters import convert_datetime
-from pymysql.cursors import Cursor
+from pymysql.cursors import Cursor, SSCursor
 
 from marivo.datasource._lifetime import BackendLease
 from marivo.datasource.engines._ibis_typing import SQLBackend
-from marivo.datasource.engines.base import decode_cursor_frame
+from marivo.datasource.engines.base import (
+    CursorFrame,
+    decode_bounded_cursor_frame,
+    decode_cursor_frame,
+    encode_bounded_statement,
+)
 from marivo.datasource.errors import (
     DatasourceConnectionError,
     DatasourceSourceCapabilityError,
@@ -204,6 +209,33 @@ class MySQLBackend(SQLBackend):
             raise
         return cursor
 
+    def read_bounded_raw_sql(
+        self,
+        statement: str,
+        *,
+        max_rows: int,
+        include_types: bool,
+        mark_submitted: Callable[[], None],
+    ) -> CursorFrame:
+        # Validate with Connection.query's codec before recording a submission.
+        encode_bounded_statement(statement, self.con.encoding, errors="surrogateescape")
+        cursor = self.con.cursor(SSCursor)
+        try:
+            mark_submitted()
+            cursor.execute(statement)
+            return decode_bounded_cursor_frame(
+                cursor, include_types=include_types, max_rows=max_rows
+            )
+        finally:
+            # SSCursor.close and result finalization normally drain pending rows
+            # and subsequent result sets. The caller owns and closes this raw SQL
+            # connection, so opt out of both drains before closing the cursor.
+            current: object = getattr(self.con, "_result", None)
+            if isinstance(current, MySQLResult):
+                current.unbuffered_active = False
+                current.has_next = False
+            cursor.close()
+
     @contextmanager
     def _safe_raw_sql(self, query: str) -> Iterator[Cursor]:
         with self.raw_sql(query) as cursor:
@@ -246,7 +278,7 @@ def read_issued_query(
     # SQL on the same owned connection before that conversion.
     mark_submitted()
     with backend.raw_sql(sql) as cursor:
-        decoded = decode_cursor_frame(cursor, include_types=False, max_rows=None)
+        decoded = decode_cursor_frame(cursor, include_types=False)
     raw = pd.DataFrame(
         {
             name: pd.Series([row[name] for row in decoded.rows], dtype=object)

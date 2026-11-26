@@ -6,7 +6,7 @@ from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from datetime import datetime
 from functools import partial
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 import ibis.expr.types as ir
 import pandas as pd
@@ -16,10 +16,12 @@ from ibis.backends import BaseBackend
 from marivo.datasource.engines.aggregate_policy import MYSQL_AGGREGATES
 from marivo.datasource.engines.base import (
     AuthoringCapabilities,
+    CursorFrame,
     EngineMetadataIntrospection,
     EngineProfile,
     MetadataInspectRequest,
     TableRefRequest,
+    bounded_raw_sql_unsupported,
     require_field,
     structured_exception_chain,
 )
@@ -64,17 +66,39 @@ from marivo.datasource.metadata_types import (
     _schema_columns,
 )
 
+if TYPE_CHECKING:
+    from marivo.datasource.engines._mysql_backend import MySQLBackend
 
-def connect(name: str, kwargs: Mapping[str, object]) -> BaseBackend:
+
+def _backend_type() -> type[MySQLBackend]:
     from marivo.datasource.engines._mysql_backend import MySQLBackend  # noqa: PLC0415  # Optional PyMySQL transport.
 
+    return MySQLBackend
+
+
+def connect(name: str, kwargs: Mapping[str, object]) -> BaseBackend:
     host = require_field(name, kwargs, "host", help_target="mysql")
     database = require_field(name, kwargs, "database", help_target="mysql")
     connect_kwargs: dict[str, object] = dict(kwargs)
     connect_kwargs.pop("autocommit", None)
     connect_kwargs["host"] = host
     connect_kwargs["database"] = database
-    return MySQLBackend().connect(**connect_kwargs)
+    return _backend_type()().connect(**connect_kwargs)
+
+
+def _read_bounded_raw_sql(
+    backend: BaseBackend,
+    statement: str,
+    *,
+    max_rows: int,
+    include_types: bool,
+    mark_submitted: Callable[[], None],
+) -> CursorFrame:
+    if not isinstance(backend, _backend_type()):
+        raise bounded_raw_sql_unsupported("mysql")
+    return backend.read_bounded_raw_sql(
+        statement, max_rows=max_rows, include_types=include_types, mark_submitted=mark_submitted
+    )
 
 
 def table_name_parts(request: TableRefRequest) -> tuple[str, ...]:
@@ -720,4 +744,5 @@ PROFILE = EngineProfile(
     translate_strptime_format=python_to_mysql_strptime,
     datetime_decode_policy="local_naive_label",
     native_query_timeout=native_query_timeout,
+    read_bounded_raw_sql=_read_bounded_raw_sql,
 )

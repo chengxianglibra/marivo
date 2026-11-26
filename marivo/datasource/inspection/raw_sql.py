@@ -8,6 +8,7 @@ import time
 from contextlib import ExitStack, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pandas as pd
 from pandas.api.types import is_object_dtype
@@ -27,7 +28,12 @@ from marivo._kernel.symbolic import (
 from marivo._kernel.validation import integer, nonblank_text
 from marivo.datasource import credentials as cr
 from marivo.datasource.engines import require_profile_for_backend_type
-from marivo.datasource.engines.base import decode_cursor_frame, structured_exception_chain
+from marivo.datasource.engines.base import (
+    CursorFrame,
+    bounded_raw_sql_unsupported,
+    decode_cursor_frame,
+    structured_exception_chain,
+)
 from marivo.datasource.errors import (
     DatasourceError,
     DatasourceFieldInvalidError,
@@ -49,10 +55,13 @@ from marivo.datasource.store.authoring import (
 )
 from marivo.telemetry import traced
 
+if TYPE_CHECKING:
+    from ibis.backends import BaseBackend
+
 
 @dataclass(frozen=True, repr=False)
 class RawSqlResult(_DataResult):
-    """Complete terminal query result from the datasource raw-SQL execution path."""
+    """Retained rows and truncation status from one terminal SQL query."""
 
     _datasource: Ref[DatasourceKind]
     backend_type: str
@@ -65,6 +74,7 @@ class RawSqlResult(_DataResult):
     timeout_seconds: int
     duration_ms: int
     warnings: tuple[str, ...]
+    truncated: bool = False
 
     @property
     def datasource(self) -> DatasourceSymbol:
@@ -80,7 +90,7 @@ class RawSqlResult(_DataResult):
 
     @property
     def shape(self) -> tuple[int, int]:
-        """Return complete query rows by declared columns."""
+        """Return retained query rows by declared columns."""
         return (self.returned_row_count, len(self.columns))
 
     @override
@@ -97,8 +107,10 @@ class RawSqlResult(_DataResult):
             columns=self.columns,
             rows=lambda: (tuple(row.get(column) for column in self.columns) for row in self.rows),
             row_count=self.returned_row_count,
-            row_scope="complete returned query rows; not full-source cardinality",
-            facts=(("reason", self.reason),),
+            row_scope="returned query prefix; total query cardinality unknown"
+            if self.truncated
+            else "complete returned query rows; not full-source cardinality",
+            facts=(("reason", self.reason), ("truncated", str(self.truncated).lower())),
             boundaries=(
                 ("business_coverage", "unknown; raw SQL does not establish semantic coverage"),
                 ("boundary", "terminal only; no semantic identity or typed analysis reentry"),
@@ -159,20 +171,33 @@ def _invalid_raw_sql(expected: str, received: str, action: str) -> DatasourceFie
     )
 
 
-def _extract_raw_sql_frame(
-    cursor: object,
-    include_types: bool,
-    *,
-    limit: int | None = None,
-) -> tuple[tuple[str, ...], tuple[dict[str, object], ...], dict[str, str]]:
-    """Extract columns, rows, and best-effort types from a backend cursor.
+def _validate_row_budget(max_rows: int | None, statement: str) -> None:
+    if max_rows is None:
+        return
+    if not integer(max_rows) or max_rows < 1:
+        raise _invalid_raw_sql(
+            "a positive integer max_rows or None",
+            repr(max_rows),
+            "Pass a positive integer for bounded retrieval or omit max_rows.",
+        )
+    if "\x00" in statement:
+        raise _invalid_raw_sql(
+            "SQL text without a NUL character",
+            "SQL contains NUL",
+            "Remove the NUL character before submitting the native SQL.",
+        )
 
-    Delegates to ``decode_cursor_frame`` which handles both the DB-API
-    ``description``+``fetchall`` path (DuckDB/Postgres/Trino/MySQL) and the
-    ``column_names``+``result_rows`` path (ClickHouse).
-    """
-    frame = decode_cursor_frame(cursor, include_types=include_types, max_rows=limit)
-    return frame.columns, frame.rows, frame.types
+
+def _read_unbounded_raw_sql(
+    backend: BaseBackend, backend_type: str, statement: str, *, include_types: bool
+) -> CursorFrame:
+    cursor = backend.raw_sql(statement)
+    try:
+        return decode_cursor_frame(cursor, include_types=include_types)
+    finally:
+        close = getattr(cursor, "close", None)
+        if backend_type != "duckdb" and callable(close):
+            close()
 
 
 def _raw_sql_diagnostic(
@@ -304,9 +329,10 @@ def raw_sql(
     reason: str,
     timeout_seconds: int = 600,
     include_types: bool = True,
+    max_rows: int | None = None,
     project_root: Path | None = None,
 ) -> RawSqlResult:
-    """Run terminal SQL exploration and load the complete query result.
+    """Run terminal SQL exploration with optional native bounded retrieval.
 
     Args:
         datasource: Loaded Datasource object or a selector returned by ``ms.ref.datasource("warehouse")``.
@@ -319,13 +345,15 @@ def raw_sql(
             Connection acquisition requests separate native 30-second settings.
             This value does not bound the complete call or fetching.
         include_types: Whether to include returned column type labels when available.
+        max_rows: Optional positive row budget. PostgreSQL via psycopg and
+            MySQL or MariaDB via PyMySQL support bounded retrieval. Omit to
+            read the complete result using the ordinary driver path.
         project_root: Optional project root for tests and embedded callers.
 
     Returns:
-        A complete ``RawSqlResult`` labeled as ``terminal_only``. The result
-        describes the submitted query, not necessarily the full source population.
-        Call ``result.to_pandas()`` to convert all returned rows to a pandas
-        DataFrame without re-executing SQL.
+        A terminal ``RawSqlResult`` with at most ``max_rows`` rows when given.
+        ``truncated`` is true when the bounded reader has seen an extra row.
+        ``result.to_pandas()`` converts all retained rows without re-executing SQL.
 
     Example:
         >>> import marivo.datasource as md
@@ -334,11 +362,13 @@ def raw_sql(
         >>> df = result.to_pandas()
 
     Constraints:
-        Rejects empty reasons, empty SQL, and non-positive timeout before execution. SQL syntax and permissions are enforced by the selected backend. All returned rows are loaded into client memory;
-        there is no client-side row or byte cap and no truncation probe. Callers
-        must control query size using filters, partition predicates, aggregation,
-        and SQL ``LIMIT``. A returned-row limit does not bound backend scan cost.
-        Use query plans and a narrow statement to control expensive diagnostics.
+        Rejects empty reasons, empty SQL and invalid bounds before execution.
+        Bounded retrieval reads at most one extra row to detect truncation.
+        DuckDB, Trino and ClickHouse report a capability error for max_rows.
+        Use distinct SQL aliases for all columns in a bounded result.
+        The row budget leaves source scans and per-row memory dependent on the
+        submitted query and driver. Use filters, partition predicates, aggregation
+        and SQL ``LIMIT`` to control query size.
 
         Use read-only SQL and credentials. The backend applies its native connection
         settings and permissions to the submitted SQL. Write-capable credentials can
@@ -347,8 +377,9 @@ def raw_sql(
         Query timeout coverage follows the backend's native semantics; it does
         not guarantee a total execution-and-fetching deadline. Unsupported native
         query timeouts do not block execution. Query timeout setup, execution or fetching failures raise a
-        ``DatasourceRawSqlError`` without returning a partial result, and the
-        backend is always disconnected. Errors do not certify absence of side effects.
+        ``DatasourceRawSqlError`` without returning a partial result. The
+        connection owner closes the dedicated backend on exit. Errors do not
+        certify absence of side effects.
 
         In Trino, qualify the table with catalog and schema if no default schema
         is configured. Quote identifier components separately and use
@@ -360,7 +391,7 @@ def raw_sql(
         provisional and must be disclosed at closeout. The result carries no
         metric, time-scope, slice, lineage, or canonical analysis contract and
         cannot re-enter typed analysis. Display previews may omit rows; ``rows``
-        contains the complete query result as Python records.
+        contains all retained records. Display omissions are independent of truncated.
     """
     if not integer(timeout_seconds) or timeout_seconds < 1:
         raise _invalid_raw_sql(
@@ -370,6 +401,7 @@ def raw_sql(
         )
     reason_text = _require_raw_sql_reason(reason)
     statement = _require_nonempty_sql(sql)
+    _validate_row_budget(max_rows, statement)
     reference = _loaded_datasource_ref(datasource, project_root=cr.operation_root(project_root))
     if reference is None:
         symbolic = native_symbol_ref(datasource)
@@ -406,6 +438,7 @@ def raw_sql(
         reason_text,
         timeout_seconds=timeout_seconds,
         include_types=include_types,
+        max_rows=max_rows,
         project_root=project_root,
     )
 
@@ -418,9 +451,13 @@ def _run_raw_sql(
     *,
     timeout_seconds: int,
     include_types: bool,
+    max_rows: int | None,
     project_root: Path | None,
 ) -> RawSqlResult:
     profile = require_profile_for_backend_type(backend_type)
+    bounded_reader = profile.read_bounded_raw_sql
+    if max_rows is not None and bounded_reader is None:
+        raise bounded_raw_sql_unsupported(backend_type)
     timeout = profile.native_query_timeout
     service = DatasourceConnectionService(project_root)
     with ExitStack() as stack:
@@ -431,46 +468,61 @@ def _run_raw_sql(
         except _NativeQueryTimeoutError as exc:
             raise _raw_sql_failure(exc, datasource_id, backend_type, query_started=False) from None
         start = time.monotonic()
-        query_started = False
+        native_scope_entered = False
+        query: _execution_log.QueryLog | None = None
         try:
             with timeout(backend, timeout_seconds) if timeout is not None else nullcontext():
-                query_started = True
-                with (
-                    _execution_log.QueryLog(
-                        statement,
-                        backend=backend_type,
-                        purpose="datasource.raw_sql",
-                        project_root=project_root,
-                        datasource=datasource_id,
-                        sensitive=bool(cr.injected_values(backend)),
-                        format_error=_execution_error_fields,
-                    ) as query,
-                ):
-                    cursor = backend.raw_sql(statement)
-                    try:
-                        columns, extracted_rows, types = _extract_raw_sql_frame(
-                            cursor,
-                            include_types,
+                native_scope_entered = True
+                with ExitStack() as submission:
+
+                    def mark_submitted() -> None:
+                        nonlocal query
+                        query = submission.enter_context(
+                            _execution_log.QueryLog(
+                                statement,
+                                backend=backend_type,
+                                purpose="datasource.raw_sql",
+                                project_root=project_root,
+                                datasource=datasource_id,
+                                sensitive=bool(cr.injected_values(backend)),
+                                format_error=_execution_error_fields,
+                            )
                         )
-                        query.rows = len(extracted_rows)
-                    finally:
-                        close = getattr(cursor, "close", None)
-                        if backend_type != "duckdb" and callable(close):
-                            close()
+
+                    if max_rows is None:
+                        mark_submitted()
+                        result = _read_unbounded_raw_sql(
+                            backend,
+                            backend_type,
+                            statement,
+                            include_types=include_types,
+                        )
+                    else:
+                        assert bounded_reader is not None
+                        result = bounded_reader(
+                            backend,
+                            statement,
+                            max_rows=max_rows,
+                            include_types=include_types,
+                            mark_submitted=mark_submitted,
+                        )
+                    assert query is not None
+                    query.rows = len(result.rows) + int(result.truncated)
         except Exception as exc:
-            if query_started and isinstance(exc, DatasourceError):
+            if native_scope_entered and isinstance(exc, DatasourceError):
                 raise
             raise _raw_sql_failure(
                 exc,
                 datasource_id,
                 backend_type,
-                query_started=query_started,
+                query_started=query is not None,
                 values=cr.injected_values(backend),
             ) from None
         duration_ms = int((time.monotonic() - start) * 1000)
-        rows = extracted_rows
         warnings = [
-            "raw SQL diagnostics can be expensive; all returned rows load into client memory",
+            "raw SQL diagnostics can be expensive; all returned rows load into client memory"
+            if max_rows is None
+            else "the row budget does not cap source scans or the size of retained rows",
             "terminal custom analysis; no metric, time-scope, slice, lineage, or canonical analysis contract",
             "read-only behavior depends on connection and backend permissions; writes may be possible",
         ]
@@ -479,11 +531,12 @@ def _run_raw_sql(
             backend_type=backend_type,
             sql=statement,
             reason=reason_text,
-            columns=columns,
-            types=types,
-            rows=rows,
-            returned_row_count=len(rows),
+            columns=result.columns,
+            types=result.types,
+            rows=result.rows,
+            returned_row_count=len(result.rows),
             timeout_seconds=timeout_seconds,
             duration_ms=duration_ms,
             warnings=tuple(warnings),
+            truncated=result.truncated,
         )

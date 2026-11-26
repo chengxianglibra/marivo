@@ -70,6 +70,7 @@ SUBMIT_NAMES = frozenset(
         "query",
         "command",
         "query_rows_stream",
+        "send_query_params",
     }
 )
 ALIAS_NAMES = SUBMIT_NAMES | {"compile", "to_sql", "statement", "parse_one", "parse_sql"}
@@ -405,14 +406,27 @@ def _manifest() -> Manifest:
     add("datasource/engines/statements", ("render_provider_statement",), ("re.sub",), provider)
     for backend in ("duckdb", "postgres", "mysql", "trino", "clickhouse"):
         add(f"datasource/engines/{backend}", ("<module>",), ("ProviderStatement",), provider)
+    terminal_raw_sql = Owner(
+        "terminal_user_raw_sql",
+        "Public md.raw_sql submits the original caller SQL through an owned connection. The optional read budget selects a bounded native transport.",
+    )
     add(
         "datasource/inspection/raw_sql",
-        ("_run_raw_sql",),
+        ("_read_unbounded_raw_sql",),
         ("backend.raw_sql",),
-        Owner(
-            "terminal_user_raw_sql",
-            "Public md.raw_sql submits the caller's original statement and returns complete query rows with bounded terminal display.",
-        ),
+        terminal_raw_sql,
+    )
+    add(
+        "datasource/engines/_postgres_raw_sql",
+        ("read_bounded_raw_sql",),
+        ("native.send_query_params",),
+        terminal_raw_sql,
+    )
+    add(
+        "datasource/engines/_mysql_backend",
+        ("MySQLBackend.read_bounded_raw_sql",),
+        ("cursor.execute",),
+        terminal_raw_sql,
     )
 
     add(

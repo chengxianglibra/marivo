@@ -231,11 +231,15 @@ TYPE_CONTRACTS: Mapping[type, TypeContractSpec] = MappingProxyType(
                     "types",
                     "rows",
                     "returned_row_count",
+                    "truncated",
                     "warnings",
                 ),
                 methods=(*show_render, "to_pandas"),
                 type_page_methods=show_render,
-                guidance=_display_help(),
+                guidance=(
+                    *_display_help(),
+                    "truncated is true only when bounded retrieval observed an extra query row.",
+                ),
             ),
             *(
                 add(

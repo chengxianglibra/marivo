@@ -257,7 +257,7 @@ def execute_provider_statement(
         # get a best-effort DB-API cursor close.
         connection_local = getattr(backend, "name", None) == "duckdb"
         try:
-            frame = decode_cursor_frame(cursor, include_types=False, max_rows=None)
+            frame = decode_cursor_frame(cursor, include_types=False)
             query.rows = len(frame.rows)
         finally:
             if not connection_local:

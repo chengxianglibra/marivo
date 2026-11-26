@@ -12,11 +12,18 @@ def _module(root: Path, name: str, source: str) -> None:
 
 
 def test_unknown_driver_submission_is_rejected_across_the_product_tree(tmp_path: Path) -> None:
-    _module(tmp_path, "new_family/hidden.py", "def read(cursor):\n    cursor.execute('SELECT 1')\n")
+    _module(
+        tmp_path,
+        "new_family/hidden.py",
+        "def read(cursor, native, text):\n"
+        "    cursor.execute('SELECT 1')\n"
+        "    native.send_query_params(text, None)\n",
+    )
     report = audit(tmp_path)
     assert report.scanned_files == ("marivo/new_family/hidden.py",)
     assert [(row.symbol, row.call, row.line) for row in report.failures] == [
-        ("read", "cursor.execute", 2)
+        ("read", "cursor.execute", 2),
+        ("read", "native.send_query_params", 3),
     ]
 
 
@@ -129,6 +136,15 @@ def test_current_product_has_only_classified_submitters() -> None:
         "store_sqlite_persistence",
         "ibis_governed_read_check_probe",
     } <= categories
+    assert {
+        (row.symbol, row.call)
+        for row in report.records
+        if row.category == "terminal_user_raw_sql" and not row.failed
+    } == {
+        ("_read_unbounded_raw_sql", "backend.raw_sql"),
+        ("read_bounded_raw_sql", "native.send_query_params"),
+        ("MySQLBackend.read_bounded_raw_sql", "cursor.execute"),
+    }
 
 
 def test_clickhouse_parser_inspection_grants_no_submission_authority(tmp_path: Path) -> None:

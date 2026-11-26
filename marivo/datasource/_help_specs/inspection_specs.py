@@ -42,9 +42,12 @@ SPECS: tuple[AuthoringCapability, ...] = (
     _capability(
         "raw_sql",
         "marivo.datasource.inspection.raw_sql.raw_sql",
-        "Run terminal SQL exploration; all returned rows load into client memory without "
-        "a row or byte cap. Control query size with filters, partition predicates, aggregation, "
-        "and SQL LIMIT; LIMIT does not bound scan cost. Use read-only SQL and credentials. "
+        "Submit terminal SQL unchanged. By default read all rows. A positive max_rows uses "
+        "bounded retrieval with psycopg (PostgreSQL) or PyMySQL (MySQL and MariaDB). "
+        "It returns up to N rows and sets truncated only after seeing row N+1. Other drivers "
+        "raise a capability error before submission. Use distinct column aliases for bounded results. "
+        "The row budget leaves scan cost and "
+        "per-row memory dependent on the query and driver. Use read-only SQL and credentials. "
         "The backend enforces its native permissions, and write-capable credentials can allow changes. "
         "Native query timeout defaults to 600 seconds; connection settings remain 30 seconds. "
         "Unsupported query timeouts are skipped. Call result.to_pandas() to convert all "
@@ -60,6 +63,7 @@ SPECS: tuple[AuthoringCapability, ...] = (
             ),
             _optional_input("scope", "PositiveTimeoutGuard"),
             _optional_input("dependency", "RawSqlTypeLabels"),
+            _optional_input("scope", "PositiveRowGuard"),
             _optional_input("scope", "WorkspaceRoot"),
         ),
         effects=authoring_effects(

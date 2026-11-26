@@ -504,7 +504,8 @@ analysis programs, date parameters, report versions, text and refresh execution.
 Execution diagnostics are always-on project-local JSONL in
 `.marivo/logs/execution-YYYY-MM-DD.NNN.jsonl`. They record governed source reads,
 connectivity probes, registered provider statements and terminal SQL, including
-submission before driver calls, completion outcomes and returned row counts.
+submission before driver calls, completion outcomes and operation-specific consumed row counts.
+See [Datasource execution logs](../datasource/sources-and-execution.md#execution-logging-side-effects).
 Governed source records retain compiled Ibis SQL and its purpose/source identity.
 Generated-only SQL, unregistered backend setup and schema reads, and Store
 persistence SQL are outside coverage. Operation/project context propagates into

@@ -423,7 +423,7 @@ source connections; connection closure alone never proves remote query
 termination. Failed reads retain their ordinary operation error boundary.
 
 `md.raw_sql(datasource: DatasourceSymbol | Datasource, sql: str, *, reason: str,
-timeout_seconds: int = 600, include_types: bool = True,
+timeout_seconds: int = 600, include_types: bool = True, max_rows: int | None = None,
 project_root: Path | None = None) -> RawSqlResult` remains Marivo's managed
 terminal SQL escape hatch for questions outside its governed Analysis capability.
 `md.raw_sql` is the sole public raw SQL terminal entry.
@@ -449,10 +449,29 @@ Quote each identifier separately as needed, for example
 `"catalog"."schema"."table$partitions"`. Use `SHOW COLUMNS FROM catalog.schema.table`
 to discover columns on the intended table or metadata relation.
 
-The result retains all rows returned by the query, plus columns, types and
-execution context. Control query size in SQL with predicates, aggregation and
-an explicit LIMIT. Complete query rows are loaded into client memory; a LIMIT
-does not necessarily bound source scan cost. `RawSqlResult` is terminal:
+The unbounded path retains the full result with its columns, types and execution
+context. Pass a positive `max_rows=N` to read at most N+1 result rows and retain
+the first N. The extra row is the sole witness for `RawSqlResult.truncated`.
+Results with zero or exactly N rows retain their schema and have `truncated=False`.
+When truncated, the query's total number of rows remains unknown.
+Give bounded result columns distinct aliases. Duplicate labels produce a
+structured result error after submission. Text that the selected connection
+cannot encode fails before submission. Successful raw SQL completion records
+count consumed result rows, including the probe when a result is truncated.
+Failed query completions leave `consumed_rows` at zero. The failure state and
+diagnostic identify that outcome even when the driver had received some rows.
+
+| Datasource and driver | Bounded retrieval |
+| --- | --- |
+| PostgreSQL with psycopg | Libpq single-row mode. PostgreSQL receives the original query text through the extended protocol. |
+| MySQL and MariaDB with PyMySQL | Unbuffered `SSCursor`. The dedicated connection closes without draining unread rows. |
+| DuckDB, Trino and ClickHouse | `DatasourceSourceCapabilityError` before connecting for `max_rows`. The current drivers use buffered results or transport pages without an exact pull budget. |
+
+The row budget constrains client result consumption. Source scan rows and
+bytes, server execution buffers, transport bytes and memory used per retained
+value depend on the query and driver. Use predicates, partition filters,
+aggregation and SQL `LIMIT` to control work at the source. Closing the local
+connection does not confirm remote cancellation. `RawSqlResult` is terminal:
 its rows or isolated `to_pandas()` copy confer no Semantic identity, Metric
 components, coverage, Artifact receipt or Analysis continuation. It cannot be
 passed to `session.members`, `observe`, or a typed source binding.
@@ -491,7 +510,7 @@ connection object provides the same bypass.
 Actual governed reads, connectivity probes, registered provider statements and
 `md.raw_sql()` write always-on diagnostics to project-local `.marivo/logs/`.
 Submission records contain verbatim compiled SQL; completion records describe
-the execution outcome and returned row count. Parameterized credential statements
+the execution outcome and the operation's `consumed_rows` count. Parameterized credential statements
 record their fixed template only and never record bound values or sensitive
 failure messages. Logging is independent of the usage telemetry switch and
 cannot change query results, typed failure propagation or connection cleanup.

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal, Protocol, TypeAlias, runtime_checkable
@@ -15,6 +15,8 @@ from marivo.datasource.engines.requirements import ModuleRequirement
 from marivo.datasource.errors import (
     DatasourceBackendTypeUnsupportedError,
     DatasourceFieldInvalidError,
+    DatasourceObservedEffects,
+    DatasourceSourceCapabilityError,
     repair,
 )
 from marivo.datasource.ir import DatasourceIR, TableSourceIR
@@ -87,6 +89,28 @@ class CursorFrame:
     columns: tuple[str, ...]
     rows: tuple[dict[str, object], ...]
     types: dict[str, str]
+    truncated: bool = False
+
+
+class BoundedRawSqlReader(Protocol):
+    def __call__(
+        self,
+        backend: BaseBackend,
+        statement: str,
+        *,
+        max_rows: int,
+        include_types: bool,
+        mark_submitted: Callable[[], None],
+    ) -> CursorFrame: ...
+
+
+class BoundedSqlCursor(Protocol):
+    """Native cursor selected before submission for provably bounded retrieval."""
+
+    @property
+    def description(self) -> Sequence[Sequence[object]] | None: ...
+
+    def fetchmany(self, size: int) -> Sequence[Sequence[object]]: ...
 
 
 @dataclass(frozen=True)
@@ -209,6 +233,7 @@ class EngineProfile:
     table_engine: ReadTableFact | None = None
     table_join_issue: ReadTableFact | None = None
     validate_query: Callable[[BaseBackend, str], None] | None = None
+    read_bounded_raw_sql: BoundedRawSqlReader | None = None
 
     def __post_init__(self) -> None:
         timeout_enforced = self.native_query_timeout is not None
@@ -313,40 +338,95 @@ def schema_only_metadata_inspect(request: MetadataInspectRequest) -> TableMetada
     )
 
 
-def decode_cursor_frame(
-    cursor: object,
-    *,
-    include_types: bool,
-    max_rows: int | None,
-) -> CursorFrame:
-    row_limit = max_rows + 1 if max_rows is not None else None
+def decode_cursor_frame(cursor: object, *, include_types: bool) -> CursorFrame:
+    """Read the complete result using the provider's ordinary raw SQL cursor."""
     description = getattr(cursor, "description", None)
     fetchall = getattr(cursor, "fetchall", None)
     if description is not None and callable(fetchall):
         columns = tuple(str(item[0]) for item in description)
         types = {str(item[0]): str(item[1]) for item in description} if include_types else {}
-        fetchmany = getattr(cursor, "fetchmany", None)
-        raw_rows = (
-            fetchmany(row_limit) if row_limit is not None and callable(fetchmany) else fetchall()
-        )
-        if row_limit is not None:
-            raw_rows = raw_rows[:row_limit]
         return CursorFrame(
             columns=columns,
-            rows=tuple(dict(zip(columns, row, strict=True)) for row in raw_rows),
+            rows=tuple(dict(zip(columns, row, strict=True)) for row in fetchall()),
             types=types,
         )
     column_names = getattr(cursor, "column_names", None)
     result_rows = getattr(cursor, "result_rows", None)
     if column_names and result_rows is not None:
         columns = tuple(str(name) for name in column_names)
-        raw_rows = result_rows[:row_limit] if row_limit is not None else result_rows
         return CursorFrame(
             columns=columns,
-            rows=tuple(dict(zip(columns, row, strict=True)) for row in raw_rows),
+            rows=tuple(dict(zip(columns, row, strict=True)) for row in result_rows),
             types={},
         )
     return CursorFrame(columns=(), rows=(), types={})
+
+
+def decode_bounded_cursor_frame(
+    cursor: BoundedSqlCursor, *, include_types: bool, max_rows: int
+) -> CursorFrame:
+    description = cursor.description
+    if description is None:
+        return CursorFrame(columns=(), rows=(), types={})
+    columns = tuple(str(item[0]) for item in description)
+    validate_bounded_columns(columns)
+    types = {str(item[0]): str(item[1]) for item in description} if include_types else {}
+    probe = cursor.fetchmany(max_rows + 1)
+    return CursorFrame(
+        columns=columns,
+        rows=tuple(dict(zip(columns, row, strict=True)) for row in probe[:max_rows]),
+        types=types,
+        truncated=len(probe) > max_rows,
+    )
+
+
+def validate_bounded_columns(columns: tuple[str, ...]) -> None:
+    if len(columns) != len(set(columns)):
+        raise DatasourceFieldInvalidError(
+            message="The bounded raw SQL result has duplicate column labels.",
+            expected="unique output column labels",
+            received="repeated column labels from the executed query",
+            location="md.raw_sql.result.columns",
+            effect_observed=DatasourceObservedEffects(query_executed=True),
+            repair=repair(
+                kind="retry",
+                canonical_id="raw_sql",
+                action="Give each output column a distinct SQL alias with AS before submitting again.",
+            ),
+        )
+
+
+def encode_bounded_statement(statement: str, encoding: str, *, errors: str = "strict") -> bytes:
+    try:
+        return statement.encode(encoding, errors)
+    except UnicodeEncodeError:
+        raise DatasourceFieldInvalidError(
+            message="The SQL text cannot be encoded by this datasource connection.",
+            expected=f"SQL representable in client encoding {encoding!r}",
+            received="SQL contains an unencodable character",
+            location="md.raw_sql.sql",
+            effect_observed=DatasourceObservedEffects(query_executed=False),
+            repair=repair(
+                kind="retry",
+                canonical_id="raw_sql",
+                action="Use a client encoding that represents the SQL text or correct the statement before retrying.",
+            ),
+        ) from None
+
+
+def bounded_raw_sql_unsupported(backend_type: str) -> DatasourceSourceCapabilityError:
+    return DatasourceSourceCapabilityError(
+        message="This driver does not support bounded raw SQL retrieval.",
+        expected="a driver that can retrieve the requested rows and a one-row probe",
+        received=backend_type,
+        location="md.raw_sql(max_rows=...)",
+        effect_observed=DatasourceObservedEffects(query_executed=False),
+        repair=repair(
+            kind="configure",
+            canonical_id="raw_sql",
+            action="Use a supported driver listed in raw_sql Help. For a complete read, control the query size in SQL and omit max_rows.",
+        ),
+    )
 
 
 GENERIC_PROFILE = EngineProfile(

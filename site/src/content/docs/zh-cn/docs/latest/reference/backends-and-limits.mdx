@@ -100,8 +100,11 @@ md.raw_sql(
 )
 ```
 
-`md.raw_sql()` 应使用只读 SQL 和只读凭据。访问权限由 backend 的原生连接设置和数据库权限决定。它会把查询返回的全部
-行加载到内存。可使用筛选、聚合或 SQL `LIMIT` 控制结果大小；`LIMIT` 不限制来源扫描成本。
+`md.raw_sql()` 应使用只读 SQL 和只读凭据。访问权限由后端原生连接设置和数据库权限决定。
+默认读取完整结果。PostgreSQL（psycopg）、MySQL 和 MariaDB（PyMySQL）可传正整数
+`max_rows=N`，最多保留 N 行。驱动只在能读到第 N+1 行时将 `result.truncated` 设为 `True`。
+恰好返回 N 行也可能是完整结果。两条路径都原样提交 SQL。DuckDB、Trino 和 ClickHouse
+会在连接前拒绝 `max_rows`。有界结果需要互异的列别名。来源扫描成本和内存使用还取决于查询及每行大小。
 
 Trino 没有默认 schema 时，请使用 `catalog.schema.table`。需要引号时，分别引用每段标识符，
 例如 `"catalog"."schema"."table$partitions"`。用 `SHOW COLUMNS FROM catalog.schema.table`

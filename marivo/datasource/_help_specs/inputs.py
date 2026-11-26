@@ -125,6 +125,7 @@ _BINDINGS: dict[str, dict[str, tuple[str, ...]]] = {
         "RawSqlReason": ("reason",),
         "PositiveTimeoutGuard": ("timeout_seconds",),
         "RawSqlTypeLabels": ("include_types",),
+        "PositiveRowGuard": ("max_rows",),
         "WorkspaceRoot": ("project_root",),
     },
     "datasource_catalog.test": {"DatasourceReferenceInput": ("name",)},
