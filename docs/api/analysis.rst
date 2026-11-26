@@ -497,10 +497,12 @@ Metrics through ``population_from`` and a new ``observe`` over complete parent
 keys and fine classifications. Native results retain their actual completed
 types, units and NA; no universal Decimal precision is promised.
 
-Source declarations live on the exact Frame instance and survive compute and
-same-process persist return values. Independent reopen and literal ``values``
-inputs have no declarations, including after compute. Declarations are not saved,
-recovered from a global cache or reconstructed by loading source definitions.
+Compute preserves attribution bindings. Persist stores supported observation
+inputs and frozen keys per output. Reopen and fixed-data operations read the
+saved result without loading the Catalog. A later explicit ``attribute`` binds
+the retained observations and ``by`` under the Session's pinned semantic
+version. An unavailable observation or missing pinned version raises a
+diagnostic. Literal ``values`` and derived arithmetic have no source targets.
 
 Successful contribution facts are inert original explanations. Filtering or
 reducing data preserves that history without changing original denominators or
@@ -514,7 +516,7 @@ Evaluation, publication and recovery
 
 Compute creates no Artifact or temporary saved result. Expression persist
 completes evaluation first, then publishes that existing result ID through the
-single Store 28 writer transaction. Memory persist never reevaluates. Stored
+single Store 30 writer transaction. Memory persist never reevaluates. Stored
 persist validates commit metadata and returns itself without another publication.
 A derived or computed memory Frame never exposes an ancestor commit identity. Unknown publication outcome is reconciled, not recomputed.
 
@@ -560,10 +562,10 @@ Cross-zone business dates are assigned by business-day start and cannot
 reconstruct event-day totals. Persistence and cold recovery retain these facts
 without source reads, timezone conversion or rebucketing.
 
-Store 28 uses ``marivo.frame_output/v17`` and ``frame.v17`` for
-all Frames, under ``.marivo/analysis/generations/v28/``. Owned method files share
+Store 30 uses ``marivo.frame_output/v18`` and ``frame.v18`` for
+all Frames, under ``.marivo/analysis/generations/v30/``. Owned method files share
 the existing atomic publication, receipt and unknown-commit reconciliation.
-Store 28 refuses older-generation Session/result data unchanged, without
+Store 30 refuses older-generation Session/result data unchanged, without
 migration or dual reads. Documented absent-current discovery may return None or
 empty. Current work may create a new named Session in the same project while
 older generations coexist unchanged; discovery warns about older paths. Preserve

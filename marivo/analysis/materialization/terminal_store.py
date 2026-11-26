@@ -74,19 +74,25 @@ def manifest(store: SessionStore, conn: sqlite3.Connection, ref: str) -> Artifac
         *(item.rows for item in value.data.attachments),
         *(item.payload.rows for item in value.method_facts),
     )
+    if value.attribution is not None:
+        if value.attribution.recipes is not None:
+            handles += (value.attribution.recipes,)
+        handles += tuple(
+            handle
+            for key in value.attribution.keys
+            for handle in (key.data.rows, *(part.rows for part in key.data.attachments))
+        )
     locators = tuple(handle.receipt.project_relative_path for handle in handles)
     if len(set(locators)) != len(locators):
         raise invalid("terminal tables must have distinct receipt locations")
+    resources = store.resources_in_transaction(conn, value.session_id)
     for handle in handles:
         validate_receipt_owner(handle.receipt, prefix)
         if len(handle.payload_digest) != 64 or any(
             c not in "0123456789abcdef" for c in handle.payload_digest
         ):
             raise invalid("terminal receipt requires its immutable payload digest")
-        if any(
-            owns_resource(handle.receipt, resource)
-            for resource in store.resources_in_transaction(conn, value.session_id)
-        ):
+        if any(owns_resource(handle.receipt, resource) for resource in resources):
             raise invalid("committed terminal output retains a cleanup obligation")
     return value
 

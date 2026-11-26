@@ -678,7 +678,9 @@ class Session:
                 "Pass the exact committed output ID, not a Frame object or Ref.",
                 "session.persisted_frame",
             )
-        return reopen_frame(self._runtime.local, artifact_id)
+        return reopen_frame(
+            self._runtime.local, artifact_id, connection=self._runtime.connection_config
+        )
 
     @traced(surface="analysis", operation="session.population_from", capture="short")
     def population_from(

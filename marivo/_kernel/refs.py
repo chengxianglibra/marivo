@@ -432,7 +432,8 @@ def _decode_ref_payload(
     return _FACTORY_BY_KIND[payload.kind](payload.path)
 
 
-def _decode_ref_key(value: object) -> Ref[SemanticKindTag]:
+def decode_ref_key(value: object) -> Ref[SemanticKindTag]:
+    """Decode a canonical kind:path key through the exact kind factory."""
     if type(value) is not str:
         raise TypeError(f"ref key must be str; received {type(value).__name__}")
     kind_value, separator, path = value.partition(":")

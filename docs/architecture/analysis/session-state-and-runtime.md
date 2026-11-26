@@ -61,8 +61,8 @@ scope after project and owner checks. Same-project objects from another Catalog
 may be used by exact kind/path without an original-version lock. Anonymous
 operations remain fixed, and later loads do not rebind pending Frames. Attribute
 binds new classifications separately in each retained target source scope while
-preserving the original Metric graph. Independent reopen retains fixed results,
-without reconstructing semantic objects or producer declarations.
+preserving the original Metric graph. Reopen attaches the committed descriptors.
+Explicit attribute binds supported saved observations using the pinned Catalog.
 
 ## Explicit lifecycle and frozen context
 
@@ -219,17 +219,22 @@ support markers and ordered witness components.
 
 ## Store generation and data layout
 
-Store 29 is under `<project_root>/.marivo/analysis/generations/v29/`. One closed
-`marivo.frame_output/v17` protocol stores values, complete axes, independent presence, typed
-frozen interval/calendar/map attachments, receipts and result metadata. It stores no executable
-Python class path, source/Metric graph or hidden components. All analysis
-artifacts are Frame commits; stored Frames expose their identity and source-read metadata directly.
+Store 30 is under `<project_root>/.marivo/analysis/generations/v30/`.
+The `marivo.frame_output/v18` protocol stores values, complete axes, independent
+presence, typed frozen interval/calendar/map attachments, receipts and result
+metadata. All analysis artifacts are Frame commits. Each stored Frame exposes
+its identity and source-read metadata directly.
 
-Closed method facts distinguish level, absolute and relative targets, retaining
-their explicit output paths and observed versus newly evaluated parent totals.
-The process-local source declaration is not serialized. A persist return can retain
-its caller's declaration reference; independently reopening the same Artifact
-returns fixed data and method facts without that executable capability.
+Method facts distinguish level, absolute and relative targets, retaining their
+output paths and observed versus newly evaluated parent totals. The same atomic
+commit can also own attribution recipes and key-only Population snapshots.
+Each endpoint keeps the keys from its own evaluation, including when both
+endpoints evaluated the same Population expression at different times.
+A level attribution consumes the selected endpoint. Change attribution consumes both.
+Recipes contain closed observation inputs and references to published Metric
+definitions. Reopen and fixed-data reads leave these inputs inert. Explicit
+attribute loads the exact pinned semantic version and the needed payloads,
+then binds the original observation and new classifications.
 
 Actual row order is data: writers/readers do not reconstruct it by key sorting or
 a second display-order field. Top order and left-first/right-only combination
@@ -310,8 +315,8 @@ before retrying. Session writer conflicts point to the operation being retried.
 Save Session ID and `saved.artifact_id`. Resume the same Session and call
 `session.persisted_frame(artifact_id)` with the exact string. This opens commit
 metadata without Catalog/model/source access or a payload scan. It does not
-recover original source objects or history. Missing/corrupt saved data fails;
-it is not a cache miss that authorizes recomputation.
+instantiate original source objects. Missing or corrupt saved data fails with
+a repair that identifies the original backing.
 
 ## Committed Frame discovery and descriptions
 
@@ -396,8 +401,9 @@ commit ownership/version, closed metadata and receipt locations without payload,
 Catalog, model or source reads. source_reads uses the loaded descriptor directly.
 Publication atomically commits the complete manifest. Unknown acknowledgement is
 confirmed by exact manifest equality; no separate audit collection is queried.
-Cold recovery and fixed derivatives use their own complete metadata without
-requiring ancestor Artifacts or restoring source authority.
+Cold recovery and fixed derivatives use complete saved metadata without
+requiring ancestor Artifacts. Explicit attribution uses the retained
+observations and frozen keys under the resumed Session's datasource resolver.
 
 Stored `to_pandas()` validates all current data, complete key uniqueness, all
 related coordinates and mapping authority. Memory exports reuse their established
@@ -418,8 +424,8 @@ method facts. A missing/corrupt method payload can leave metadata, previews and
 current-data export usable while full consumers fail. Cards show only count,
 bounded origins and the getter pointer, never full parents/coordinate rows.
 
-All Frames use `marivo.frame_output/v17` and `frame.v17` under
-`.marivo/analysis/generations/v29/`. Method files share the existing data receipt,
+All Frames use `marivo.frame_output/v18` and `frame.v18` under
+`.marivo/analysis/generations/v30/`. Method files share the existing data receipt,
 atomic publication/readback and unknown-commit reconciliation. A saved derivative
 owns its exact inherited payloads; deleting the original Artifact does not force
 an origin lookup or source/calendar rebuild. Origin explains the original total,
@@ -547,7 +553,7 @@ owns isolated export.
 
 Completed result metadata includes immutable, non-executable semantic column
 lineage and current-result interpretation. Pending Frames derive facts from explicit inputs and
-operation bindings; compute, publication and cold recovery preserve them. Store 29 / output v17
+operation bindings; compute, publication and cold recovery preserve them. Store 30 / output v18
 requires the complete value/axis/presence directories, fixed selections, typed value contexts,
 alignment/comparison/decomposition relations and their captured identities. Missing or
 invalid saved lineage is an integrity failure, rather than empty lineage. A saved

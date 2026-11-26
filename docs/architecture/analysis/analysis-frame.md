@@ -12,7 +12,7 @@ AnalysisFrame
   owner + exact input binding
   structure: complete ordered axes / named values / independent presence
   required frozen coordinates and comparison descriptors
-  optional process-local source declaration and output mapping
+  optional per-output attribution bindings
   backing:
     expression: explicit source/literal/fixed inputs and operations
     memory: complete immutable data and captured metadata
@@ -25,9 +25,9 @@ observe/read/values/frame/attribute、align 和 compare 均返回同一种 Analy
 完整行键唯一是数据合同，可由已绑定的声明、分组/去重等受控算子或成功检查建立；
 它不要求每次内存交接重新扫描。唯一性事实只属于确切关系及其槽位，不能代替 NULL、
 presence、时间映射或覆盖检查。原始输入和首次存储读取保留各自检查，唯一性证明不写入 Store。
-Frame 实例可另持有捕获时的不可变来源声明与输出映射，用于显式 attribute 新读。
-compute 与同进程 persist 返回对象保留此引用；独立 reopen 不恢复该引用。
-声明不写入 Store，不从同 artifact ID 的其它实例或全局缓存取回。
+Frame 实例携带每个直接来源输出的绑定，用于显式 attribute 新读。compute
+保留绑定。persist 为支持的输出保存原观察、比较配对与冻结的键依赖。
+冷重开只绑定已提交的描述符，显式 attribute 再按会话固定的语义版本解析。
 
 | 载体 | compute | persist | artifact_id / source_reads | to_pandas |
 | --- | --- | --- | --- | --- |
@@ -82,7 +82,7 @@ hour_prefix 另存 inherited_from。pending 和无源 literal 不为填充这些
 相同 axis 的声明或消费时区不同，记录并存，不按字段名覆盖或拒绝。
 `.show()` 按 axis、kind、时区和消费时区稳定排序并有界显示；typed tuple 保留完整内容。
 DATE 的源时区与消费时区不同，按业务日起点归属；元数据明确不能由业务日汇总重建事件日汇总。
-Store 29 / output v17 必须包含 source_times 字段；冷恢复、schema/show 和固定派生不读取
+Store 30 / output v18 必须包含 source_times 字段；冷恢复、schema/show 和固定派生不读取
 源或当前模型，也不随宿主机 TZ 转换范围、重分桶或重解释捕获事实。旧格式和缺字段显式拒绝。
 
 fixed_axes 记录 `fix` 移除的普通轴、精确有序键与该轴的语义 origins；固定键不进入活动
@@ -369,10 +369,10 @@ removed coordinate is constant. Missing members return typed empty data. Removin
 the final axis produces zero or one row, including Frames without value columns.
 Acquire new handles from the result. Fix is lazy and retains required input checks.
 
-Fix retains process-local source declarations with their fixed original coordinate
-keys. Subsequent attribute uses those keys and the remaining selected parent domain;
-source grouping distinguishes different fixed members. Membership allocation paths
-remain owned by their original declarations. Independent reopen remains source-free.
+Fix retains the original fixed coordinate keys for each eligible attribution
+target. Explicit attribute combines those keys with the remaining selected parent
+domain. Source grouping distinguishes different fixed members. Membership
+allocation paths remain owned by their original declarations.
 Fix leaves the remaining axes subject to compare's default or explicit on mapping.
 
 ## Correspondence and comparison
@@ -425,7 +425,7 @@ compare 始终保留本期普通时间轴、当前值及命名说明；current.p
 不同期间可明确配对；过滤成一行不会把多区间目录改成单区间目录。
 interval/calendar/零轴不互转或广播；time×普通分类可使用上述完整默认配对，或显式给出完整 on。
 compare 保留当前 interval 及命名基期说明；align 的双端并集/paired 语义继续存在。
-Store 29 / marivo.frame_output/v17 保存解释目录、实际键引用与关系，冷恢复不重建 TimeScope、
+Store 30 / marivo.frame_output/v18 保存解释目录、实际键引用与关系，冷恢复不重建 TimeScope、
 来源定义或祖先 Frame。所有新事实属于当前输入，不改变数值计算、过滤范围或方法文件合同。
 
 ### Calendar matching
@@ -566,7 +566,7 @@ The latter contains only the controlling TimeDimension's SemanticObjectIdentity;
 it is not an executable selector. Pending, computed, fixed-axis and saved schemas
 retain this fact. Axis context lineage includes the target, path and control.
 Schema/show, pandas export, fixed operations and cold recovery do not access
-Catalogs or rerun version matching. Store 29 / output v17 records this closed
+Catalogs or rerun version matching. Store 30 / output v18 records this closed
 variant without older-format migration or dual reads.
 
 

@@ -46,6 +46,6 @@ assert explained.read_page().to_pandas()["contribution.revenue"].tolist() == [-1
 
 此示例的整体变化为 -200，其中两个地区各贡献 -100。这些贡献是在已声明的 Metric 和范围内，按方法计算出的数值分解；它们不能证明变化由任何一个地区导致。按地区进行分组比较可以展示各地区的数值变化；若要计算对选定目标的贡献，请使用 `attribute`。
 
-如果后续分析需要固定父级选择，先完成该选择。`attribute` 会保留这些键，不会根据新读取的数据重新选择父级键。对于独立的新来源问题，可用 `session.population_from(frame, on=...)` 将选中的完整普通键带入新观察。将 Population 放入 `by` 可指定输出域；在 `where` 中使用 `mv.in_population(...)` 可限制来源贡献。来源声明仅在当前进程中保留；独立重开会保留固定结果和方法事实，但不会保留再次调用 `attribute` 所需的声明。
+如果后续分析需要固定父级选择，先完成该选择。`attribute` 会保留这些键，不会根据新读取的数据重新选择父级键。对于独立的新来源问题，可用 `session.population_from(frame, on=...)` 将选中的完整普通键带入新观察。将 Population 放入 `by` 可指定输出域；在 `where` 中使用 `mv.in_population(...)` 可限制来源贡献。用 `persist()` 保存选中的父 Frame，可保留受支持的观察与冻结键。恢复同一会话并重开后，显式调用 `attribute` 会按固定的语义版本为这些键读取新值。
 
 完整规则和更多示例见[分析 DSL 中的变化调查](/zh-cn/docs/latest/analysis/dsl/#调查变化)和[分析结果指南](/zh-cn/docs/latest/analysis/results/)。

@@ -106,9 +106,22 @@ def test_postgres_aggregate_frame_bridge_uses_typed_key_transport(
     keys = session.population_from(fixed, on=((fixed.axes[0], category),))
     query = session.observe({"count": amount.count()}, where=mv.in_population(keys))
     trace = capture_source(monkeypatch)
-    result = query.compute().to_pandas()
+    completed = query.compute()
+    result = completed.to_pandas()
     assert result["count"].tolist() == [3 if selection == "where" else 1]
     assert trace.uploaded_key_rows == [3 if selection == "where" else 1]
+    if selection == "where":
+        reads = tuple(trace.native_sql)
+        saved = completed.persist()
+        resumed = mv.session.resume(saved.session_id)
+        reopened = resumed.persisted_frame(saved.artifact_id)
+        assert reopened.read_page().to_pandas()["count"].tolist() == [3]
+        assert tuple(trace.native_sql) == reads
+        report = reopened.attribute(by=(category,)).persist()
+        assert report.to_pandas()["contribution.count"].tolist() == [1, 1, 1]
+        assert {read.read_id for read in report.source_reads} - {
+            read.read_id for read in saved.source_reads
+        }
 
 
 @pytest.mark.parametrize("operation", ("where", "top"))

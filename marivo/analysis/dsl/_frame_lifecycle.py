@@ -24,7 +24,11 @@ from marivo.analysis.core.source_lineage import source_lineage
 from marivo.analysis.dsl import frame_derivation
 from marivo.analysis.materialization import frame_evaluation
 from marivo.analysis.materialization.frame_services import LocalFrameServices
-from marivo.analysis.model.artifact_data import ArtifactData, SavedFrameMethodFacts
+from marivo.analysis.model.artifact_data import (
+    ArtifactData,
+    SavedFrameAttribution,
+    SavedFrameMethodFacts,
+)
 from marivo.analysis.model.data_schema import DataSchema
 from marivo.analysis.model.errors import reject
 from marivo.analysis.model.frame_contracts import frame_derivation_of, frame_local
@@ -124,6 +128,39 @@ def require_stored(backing: FrameBacking, member: str) -> StoredFrameBacking:
     return backing
 
 
+def validate_persist_description(
+    local: LocalFrameServices, backing: FrameBacking, description: str | None
+) -> None:
+    if description is not None and type(description) is not str:
+        reject(
+            "a description string or None",
+            type(description).__name__,
+            "Pass a purpose string or omit description.",
+            "frame.persist.description",
+            canonical_id="analysis_frame.persist",
+        )
+    if not isinstance(backing, StoredFrameBacking):
+        return
+    selected = local.open_frame(backing.artifact_id)
+    if selected != backing:
+        reject(
+            "the exact original committed descriptor",
+            backing.artifact_id,
+            "Preserve the selected Artifact metadata.",
+            "frame.persist",
+            canonical_id="analysis_frame.persist",
+        )
+    if description is not None and description != selected.description:
+        reject(
+            "the immutable saved description or None",
+            repr(description),
+            "Omit description to retain the commit. To change the description, derive a new Frame "
+            "and persist(description=...) to publish a new commit.",
+            "frame.persist.description",
+            canonical_id="analysis_frame.persist",
+        )
+
+
 def stored_backing(
     local: LocalFrameServices,
     data: ArtifactData,
@@ -131,8 +168,11 @@ def stored_backing(
     metadata: StoredFrameMetadata,
     method_facts: tuple[SavedFrameMethodFacts, ...],
     description: str | None,
+    attribution: SavedFrameAttribution | None,
 ) -> tuple[StoredFrameBacking, str]:
-    backing = StoredFrameBacking(artifact_id, data, metadata, method_facts, description)
+    backing = StoredFrameBacking(
+        artifact_id, data, metadata, method_facts, description, attribution
+    )
     identity = dumps((local.store.store_id, local.session_ref, artifact_id), separators=(",", ":"))
     input_id = "stored_" + sha256(identity.encode()).hexdigest()
     return backing, input_id

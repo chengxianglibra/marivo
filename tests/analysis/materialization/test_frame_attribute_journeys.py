@@ -79,6 +79,38 @@ def test_unsupported_quantile_continues_through_explicit_parent_key_bridge(
     assert detail.output_names == ("median",)
 
 
+@pytest.mark.parametrize(
+    ("dimension", "key", "change"),
+    [("sales.order.status", "paid", -70), ("sales.customer.region", "east", -20)],
+)
+def test_reopened_calendar_change_retains_pairing_and_fixed_key(
+    analysis_dsl_case_factory: DslCaseFactory,
+    dimension: str,
+    key: str,
+    change: int,
+) -> None:
+    session = analysis_dsl_case_factory("j2").session
+    revenue = catalog_value(session.catalog, "sales.revenue", kind="metric")
+    group = catalog_value(session.catalog, dimension, kind="dimension")
+    channel = catalog_value(session.catalog, "sales.order.channel", kind="dimension")
+    month = mv.grain("month")
+    july = session.time_scope(start="2026-07-01", end="2026-08-01").by(month)
+    august = session.time_scope(start="2026-08-01", end="2026-09-01").by(month)
+    baseline = session.observe({"q": revenue}, by=(july, group))
+    current = session.observe({"q": revenue}, by=(august, group))
+    compared = current.compare({"july": mv.baseline(baseline, match=mv.ordinal())})
+    selected = compared.fix(compared.axis(dimension), key)
+    parent = selected.select({"change": selected["july.absolute.q"]}).persist()
+    resumed = mv.session.resume(parent.session_id)
+    reopened = resumed.persisted_frame(parent.artifact_id)
+
+    attributed = reopened.attribute(by=(channel,)).persist()
+    rows = attributed.to_pandas(time_details=True)
+    assert rows["channel"].tolist() == ["web"]
+    assert rows["observed_total.change"].tolist() == [change]
+    assert rows["contribution.change"].tolist() == [change]
+
+
 @pytest.mark.release
 def test_wide_report_preview_and_cold_diagnostics_use_exact_target_paths(
     analysis_dsl_case_factory: DslCaseFactory,

@@ -10,10 +10,13 @@ from json import dumps
 from pathlib import Path
 from uuid import uuid4
 
+import pandas as pd
+
 from marivo.analysis.core.attachments import OutputAttachment
 from marivo.analysis.core.frame_data import (
     CompletedFrameData,
     CompletedFrameResult,
+    PreparedFrameAttribution,
     StoredFrameBacking,
 )
 from marivo.analysis.core.frame_method_facts import FrameMethodFacts
@@ -30,9 +33,12 @@ from marivo.analysis.materialization.terminal_storage import write_output
 from marivo.analysis.materialization.writer_guard import session_writer_guard
 from marivo.analysis.methods.frame_method_facts import validate_method_facts
 from marivo.analysis.model.artifact_data import (
+    ATTRIBUTION_RECIPE_SCHEMA,
     ArtifactData,
     ArtifactManifest,
     SavedAttachment,
+    SavedAttributionKey,
+    SavedFrameAttribution,
     SavedFrameMethodFacts,
 )
 from marivo.analysis.model.errors import reject
@@ -164,12 +170,53 @@ def _copy_publication_output(result: CompletedFrameResult) -> CompletedFrameData
     )
 
 
+def _write_attribution(
+    root: Path, staging: Path, final: Path, prepared: PreparedFrameAttribution | None
+) -> SavedFrameAttribution | None:
+    if prepared is None:
+        return None
+    sources = tuple(source for source, _ in prepared.sources)
+    recipes = None
+    if sources:
+        recipes = write_output(
+            root,
+            staging / "attribution-recipes",
+            final / "attribution-recipes",
+            ATTRIBUTION_RECIPE_SCHEMA,
+            pd.DataFrame(
+                {
+                    "source": range(len(sources)),
+                    "recipe": [payload for _, payload in prepared.sources],
+                }
+            ),
+        )
+    keys = []
+    for index, (input_id, data) in enumerate(prepared.keys):
+        locator = f"attribution-keys-{index}"
+        left, right = staging / locator, final / locator
+        rows = write_output(
+            root, left / "primary", right / "primary", data.schema, data.copy_rows()
+        )
+        attachments, _ = _write_supplemental_outputs(root, left, right, data, (), ())
+        _fsync_directory(left)
+        keys.append(SavedAttributionKey(input_id, ArtifactData(data.schema, rows, attachments)))
+    return SavedFrameAttribution(
+        prepared.semantic_version,
+        sources,
+        prepared.outputs,
+        prepared.rejections,
+        recipes,
+        tuple(keys),
+    )
+
+
 def publish_completed(
     store: SessionStore,
     session: str,
     result: CompletedFrameResult,
     *,
     description: str | None = None,
+    attribution: PreparedFrameAttribution | None = None,
 ) -> StoredFrameBacking:
     """Publish independent checked output; no evaluation or source access is possible."""
     data = _copy_publication_output(result)
@@ -220,6 +267,7 @@ def publish_completed(
                 terminal_store.describe(metadata),
                 saved_methods,
                 description=description,
+                attribution=_write_attribution(store.project_root, staging, final, attribution),
             )
             _fsync_directory(staging)
             final.parent.mkdir(parents=True, exist_ok=True)
@@ -231,9 +279,7 @@ def publish_completed(
             phase = "publication"
             committing = True
             terminal_store.publish(store, value, metadata, resources, _event)
-            return StoredFrameBacking(
-                value.artifact_id, value.data, value.metadata, value.method_facts, value.description
-            )
+            return StoredFrameBacking.from_manifest(value)
         except BaseException as failure:
             if committing:
                 try:
@@ -247,13 +293,7 @@ def publish_completed(
                             )
                             if saved is None or saved != value:
                                 raise invalid("original publication read-back differs")
-                            return StoredFrameBacking(
-                                saved.artifact_id,
-                                saved.data,
-                                saved.metadata,
-                                saved.method_facts,
-                                saved.description,
-                            )
+                            return StoredFrameBacking.from_manifest(saved)
                         if (
                             value is not None
                             and _one(

@@ -138,7 +138,7 @@ _PAGES = (
             "Choose what to count: complete Population tuples -> population.count; Entity source contributions -> semantic.entity.count; current Frame rows including value NA -> row_count with reduce/over.",
             "Entity/Population counts are Metrics; Population counts have no contribution clock.",
             "Capture is lazy. Pending dependencies may read sources at evaluation; fixed-data operations use captured values.",
-            "attribute needs retained source declarations, absent on independent reopen; parent and new source reads are independent.",
+            "attribute can use saved observations in the pinned Session and reads fresh data for the fixed parent keys.",
         ),
         related=("semantic.entity.count",),
         route_summaries=(

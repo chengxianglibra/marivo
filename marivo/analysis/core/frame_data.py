@@ -20,7 +20,16 @@ from marivo.analysis.core.frame_operations import (
     NamedFrameComparison,
 )
 from marivo.analysis.core.frozen_calendar import FrozenAttachment, validate_frozen_coordinates
-from marivo.analysis.model.artifact_data import ArtifactData, SavedFrameMethodFacts
+from marivo.analysis.model.artifact_data import (
+    ArtifactData,
+    ArtifactManifest,
+    ParquetHandle,
+    SavedAttributionKey,
+    SavedAttributionOutput,
+    SavedAttributionSource,
+    SavedFrameAttribution,
+    SavedFrameMethodFacts,
+)
 from marivo.analysis.model.data_schema import (
     CalendarComparisonBinding,
     CalendarDataAxis,
@@ -288,6 +297,18 @@ class StoredFrameBacking(StoredFrameIdentity):
     metadata: StoredFrameMetadata
     method_facts: tuple[SavedFrameMethodFacts, ...] = ()
     description: str | None = None
+    attribution: SavedFrameAttribution | None = None
+
+    @classmethod
+    def from_manifest(cls, value: ArtifactManifest) -> StoredFrameBacking:
+        return cls(
+            value.artifact_id,
+            value.data,
+            value.metadata,
+            value.method_facts,
+            value.description,
+            value.attribution,
+        )
 
     def __post_init__(self) -> None:
         if (
@@ -321,11 +342,29 @@ class StoredFrameBacking(StoredFrameIdentity):
 
 
 @dataclass(frozen=True, slots=True)
+class StoredAttributionSource:
+    """An inert observation, with the resumed resolver used only when requested."""
+
+    semantic_version: str
+    source: SavedAttributionSource
+    recipes: ParquetHandle
+    recipe_index: int
+    keys: tuple[SavedAttributionKey, ...]
+    connection: DatasourceConnectionConfig
+
+
+@dataclass(frozen=True, slots=True)
 class SourceMetric:
-    binding: SourceFrameBinding
+    source: SourceFrameBinding | StoredAttributionSource
     path: tuple[str, ...]
     axis_positions: tuple[tuple[int, int], ...]
     fixed_axes: tuple[tuple[int, tuple[LiteralValue, ...]], ...] = ()
+
+    @property
+    def binding(self) -> SourceFrameBinding:
+        """Return the source after explicit attribution has resolved saved endpoints."""
+        assert isinstance(self.source, SourceFrameBinding)
+        return self.source
 
 
 @dataclass(frozen=True, slots=True)
@@ -349,6 +388,17 @@ class FrameDerivation:
     rejections: tuple[tuple[tuple[str, ...], str], ...] = ()
 
 
+@dataclass(frozen=True, slots=True)
+class PreparedFrameAttribution:
+    """Publication input with detached Population key data."""
+
+    semantic_version: str | None
+    sources: tuple[tuple[SavedAttributionSource, str], ...]
+    outputs: tuple[SavedAttributionOutput, ...]
+    rejections: tuple[tuple[tuple[str, ...], str], ...]
+    keys: tuple[tuple[str, CompletedFrameData], ...]
+
+
 class FrameLocalRead(Protocol):
     """Local authority used by evaluation to read an exact captured input."""
 
@@ -370,6 +420,12 @@ FrameNode: TypeAlias = FrameNodeLike[
     FrameDerivation | None,
 ]
 FrameKeyDependency: TypeAlias = FrameKeyInput[FrameNode]
+
+
+class FrozenFrameKeyInput(FrameKeyInput[FrameNode]):
+    """Coordinate-only input with the identity of one exact evaluation."""
+
+    __slots__ = ()
 
 
 def key_checkpoint(data: CompletedFrameData) -> CompletedFrameData:

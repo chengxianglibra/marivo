@@ -602,9 +602,12 @@ Unknown backend statistics remain unknown. Physical scan claims need independent
 plan/profile evidence. Persisted facts distinguish the execution policies and
 costs, without storing distributions, source connections or executable formulas.
 
-compute and same-process persist retain the instance declaration. Independent
-reopen retains fixed data and explanatory method facts but no executable declaration.
-For an unqualified state route or missing declarations, continue ordinary
+Compute retains each target's original observation. Persist stores supported
+observations, their comparison endpoints, predicates and frozen Frame-backed
+Population inputs. Explicit attribution on a reopened Frame binds these under
+the Session's pinned semantic version. Current rows and fixed coordinates
+define the selected parent domain, while evaluation reads fresh values.
+For an unqualified state route or missing observations, continue ordinary
 investigation explicitly: population_from on governed ordinary parent axes,
 in_population to restrict facts, then observe and compare/align. A multi-time parent
 requires its complete period-specific joint keys, not a global region projection.
@@ -632,13 +635,13 @@ compile their explicit dependencies into the shared schedule.
 ### Fixed parent coordinates
 
 `AnalysisFrame.fix` retains each removed source axis as a typed complete fixed key in its
-process-local declaration. Attribute combines the remaining selected parent keys
+attribution binding. Attribute combines the remaining selected parent keys
 with a singleton domain over the fixed original axes. This condition retains exact
 axis paths and membership allocation authority; it does not reconstruct semantics
 from an output name. Fixed memberships remain parent allocations even when all of
 their output axes have been removed. Different fixed keys cannot share an endpoint
 source group. Missing selected endpoints are not recreated as zero-valued parents.
-The fixed keys do not restore declarations after independent reopen.
+Persisted bindings retain the fixed keys for supported outputs.
 
 ## Per-row temporal classification
 

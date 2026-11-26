@@ -1,4 +1,4 @@
-"""The sole Store28 protocol closes every field and refuses historical v1 bytes."""
+"""The sole Store 30 protocol closes every field and refuses historical v1 bytes."""
 
 from copy import deepcopy
 from dataclasses import fields, replace
@@ -133,13 +133,14 @@ def test_one_explicit_closed_type_and_field_inventory() -> None:
         "metadata",
         "method_facts",
         "description",
+        "attribution",
         "semantics_version",
     )
     saved = manifest()
     assert protocol.decode(protocol.encode(saved), ArtifactManifest) == saved
     assert saved.result_id == saved.metadata.result_id
-    assert saved.semantics_version == "frame.v17"
-    assert protocol.FORMAT == "marivo.frame_output/v17"
+    assert saved.semantics_version == "frame.v18"
+    assert protocol.FORMAT == "marivo.frame_output/v18"
 
 
 @pytest.mark.parametrize(
@@ -476,7 +477,7 @@ def test_current_store_contains_no_record_collections(tmp_path: Path) -> None:
                 "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
             )
         }
-        assert connection.execute("PRAGMA user_version").fetchone()[0] == 29
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 30
     assert names == {
         "sessions",
         "analysis_action_runs",

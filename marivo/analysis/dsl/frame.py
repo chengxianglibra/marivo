@@ -52,6 +52,7 @@ from marivo.analysis.dsl._frame_lifecycle import (
     new_frame_id,
     require_stored,
     stored_backing,
+    validate_persist_description,
 )
 from marivo.analysis.dsl._frame_ops import (
     bind_axis_pairs,
@@ -80,12 +81,17 @@ from marivo.analysis.dsl.baseline import (
     validate_baseline_options,
 )
 from marivo.analysis.dsl.column import Column, _Statistic, column_expression, column_value_kind
+from marivo.analysis.dsl.frame_attribution_storage import prepare_attribution
 from marivo.analysis.dsl.frame_axis import FrameAxis, make_frame_axis
 from marivo.analysis.materialization.carriers.frame_page import FramePage, FramePeriodPage
 from marivo.analysis.materialization.frame_paging import read_frame_periods
 from marivo.analysis.materialization.frame_services import LocalFrameServices
 from marivo.analysis.materialization.pandas_export import export_names
-from marivo.analysis.model.artifact_data import ArtifactData, SavedFrameMethodFacts
+from marivo.analysis.model.artifact_data import (
+    ArtifactData,
+    SavedFrameAttribution,
+    SavedFrameMethodFacts,
+)
 from marivo.analysis.model.data_schema import DataSchema
 from marivo.analysis.model.errors import reject
 from marivo.analysis.model.frame_contracts import (
@@ -174,9 +180,10 @@ class AnalysisFrame(FrameIdentity):
         method_facts: tuple[SavedFrameMethodFacts, ...] = (),
         description: str | None = None,
         derivation: FrameDerivation | None = None,
+        attribution: SavedFrameAttribution | None = None,
     ) -> AnalysisFrame:
         backing, input_id = stored_backing(
-            local, data, artifact_id, metadata, method_facts, description
+            local, data, artifact_id, metadata, method_facts, description, attribution
         )
         return bind_frame_owner(cls, local, data.schema, backing, input_id, derivation)
 
@@ -523,8 +530,9 @@ class AnalysisFrame(FrameIdentity):
         Example:
             ``report = selected.attribute(by=(channel,)).persist()``.
 
-        Constraints: Requires retained process-local source declarations for every
-        direct Metric or admitted comparison target. Select and rename direct outputs.
+        Constraints: Select direct Metric or admitted comparison targets with retained
+        observations. A saved Frame binds supported targets to its Session's pinned
+        semantic version. Evaluation reads fresh source data for the saved parent keys.
         Supply a CalendarAxis to retain endpoints for attribution.
         Define ratio/linear Metrics before observation. Rules bind per target before
         business reads. Admitted paired nonlinear formulas use whole-Metric Shapley
@@ -577,9 +585,9 @@ class AnalysisFrame(FrameIdentity):
         GLOBAL IN/JOIN across shards, preserving complete subquery inputs, the
         declared table and target View filters without changing server settings.
         A zero fresh relative baseline reports the target, value and parent key.
-        Qualified physical tables use the native backend
-        subject to its method, type and source restrictions. Independent
-        reopen has no declaration; rebuild explicit source inputs using saved joint keys.
+        Qualified physical tables use the native backend subject to its method,
+        type and source restrictions. If a saved observation is unavailable,
+        build an explicit source observation using the saved complete joint keys.
         """
         return attribute(self, by=by, permutations=permutations, seed=seed)
 
@@ -836,38 +844,18 @@ class AnalysisFrame(FrameIdentity):
         retains its description when omitted or None; a different non-None description
         fails because commits are immutable. Descriptions do not certify data meaning.
         """
-        if description is not None and type(description) is not str:
-            reject(
-                "a description string or None",
-                type(description).__name__,
-                "Pass a purpose string or omit description.",
-                "frame.persist.description",
-                canonical_id="analysis_frame.persist",
-            )
+        validate_persist_description(self._local, self._backing, description)
         if isinstance(self._backing, StoredFrameBacking):
-            selected = self._local.open_frame(self._backing.artifact_id)
-            if selected != self._backing:
-                reject(
-                    "the exact original committed descriptor",
-                    self._backing.artifact_id,
-                    "Preserve the selected Artifact metadata.",
-                    "frame.persist",
-                    canonical_id="analysis_frame.persist",
-                )
-            if description is not None and description != selected.description:
-                reject(
-                    "the immutable saved description or None",
-                    repr(description),
-                    "Omit description to retain the commit; derive a new Frame and persist(description=...) "
-                    "to publish a new commit with another description.",
-                    "frame.persist.description",
-                    canonical_id="analysis_frame.persist",
-                )
             return self
         completed = self.compute()
         memory = frame_backing(completed)
         assert isinstance(memory, MemoryFrameBacking)
-        backing = self._local.publish(memory.result, description=description)
+        declaration = frame_derivation_of(completed)
+        backing = self._local.publish(
+            memory.result,
+            description=description,
+            attribution=prepare_attribution(self._local, declaration),
+        )
         return self._from_stored(
             self._local,
             backing.data,
@@ -875,7 +863,8 @@ class AnalysisFrame(FrameIdentity):
             metadata=backing.metadata,
             method_facts=backing.method_facts,
             description=backing.description,
-            derivation=frame_derivation_of(completed),
+            derivation=declaration,
+            attribution=backing.attribution,
         )
 
     @property

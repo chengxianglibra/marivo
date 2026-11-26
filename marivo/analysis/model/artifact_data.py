@@ -9,6 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
+from marivo._definition.types import LiteralValue
 from marivo.analysis.model.coordinate_schema import coordinate_attachment_schemas
 from marivo.analysis.model.data_schema import DataAxis, DataSchema
 from marivo.analysis.model.data_types import DataColumn, ScalarDataType, require_data_text
@@ -18,7 +19,7 @@ from marivo.analysis.model.frame_metadata import StoredFrameMetadata
 from marivo.analysis.model.frame_structure import require_complete_structure
 from marivo.analysis.model.lineage import validate
 from marivo.analysis.model.method_targets import FrameMethodTarget
-from marivo.analysis.model.receipts import LocalReceipt
+from marivo.analysis.model.receipts import LocalReceipt, invalid
 
 
 @dataclass(frozen=True, slots=True)
@@ -188,6 +189,123 @@ class ArtifactData:
 
 
 @dataclass(frozen=True, slots=True)
+class SavedAttributionKey:
+    """An owned key-only snapshot of a Frame-backed Population input."""
+
+    input_id: str
+    data: ArtifactData
+
+    def __post_init__(self) -> None:
+        layouts = dict(coordinate_attachment_schemas(self.data.schema))
+        if (
+            not self.input_id
+            or self.data.schema != DataSchema(self.data.schema.axes, ())
+            or layouts != {part.name: part.schema for part in self.data.attachments}
+        ):
+            raise invalid("invalid attribution key checkpoint")
+
+
+@dataclass(frozen=True, slots=True)
+class SavedAttributionSource:
+    """Indexed observation and the key inputs it uses."""
+
+    semantic_state: str
+    quantities: tuple[str, ...]
+    key_inputs: tuple[str, ...]
+
+    def __post_init__(self) -> None:
+        if not self.quantities or len(set(self.quantities)) != len(self.quantities):
+            raise invalid("distinct saved observation outputs required")
+        if len(set(self.key_inputs)) != len(self.key_inputs):
+            raise invalid("duplicate saved observation key input")
+
+
+ATTRIBUTION_RECIPE_SCHEMA = DataSchema(
+    (
+        DataAxis(
+            "attribution.source", (DataColumn("source", "source", ScalarDataType("int64"), False),)
+        ),
+    ),
+    (DataColumn("recipe", "recipe", ScalarDataType("string"), False),),
+    value_paths=(("recipe",),),
+)
+
+
+@dataclass(frozen=True, slots=True)
+class SavedAttributionEndpoint:
+    source_index: int
+    path: tuple[str, ...]
+    axis_positions: tuple[tuple[int, int], ...]
+    fixed_axes: tuple[tuple[int, tuple[LiteralValue, ...]], ...]
+
+
+@dataclass(frozen=True, slots=True)
+class SavedAttributionPairing:
+    alias: str | None
+    pairs: tuple[tuple[int, int], ...]
+    match: tuple[Literal["ordinal", "years", "periods"], int] | None
+
+    def __post_init__(self) -> None:
+        if self.match is not None and self.match[0] == "ordinal" and self.match[1] != 0:
+            raise invalid("ordinal attribution pairing cannot have an offset")
+
+
+@dataclass(frozen=True, slots=True)
+class SavedAttributionOutput:
+    path: tuple[str, ...]
+    mode: Literal["level", "absolute", "relative"]
+    current: SavedAttributionEndpoint
+    baseline: SavedAttributionEndpoint | None
+    pairing: SavedAttributionPairing | None
+    align_side: Literal["left", "right"] | None
+
+
+@dataclass(frozen=True, slots=True)
+class SavedFrameAttribution:
+    """Per-output attribution bindings committed with fixed values."""
+
+    semantic_version: str | None
+    sources: tuple[SavedAttributionSource, ...]
+    outputs: tuple[SavedAttributionOutput, ...]
+    rejections: tuple[tuple[tuple[str, ...], str], ...]
+    recipes: ParquetHandle | None
+    keys: tuple[SavedAttributionKey, ...]
+
+    def __post_init__(self) -> None:
+        paths = tuple(output.path for output in self.outputs) + tuple(
+            path for path, _ in self.rejections
+        )
+        if len(set(paths)) != len(paths) or any(not path for path in paths):
+            raise invalid("duplicate or empty attribution output path")
+        if self.sources:
+            if (
+                not self.semantic_version
+                or self.recipes is None
+                or self.recipes.receipt.realized_row_count != len(self.sources)
+            ):
+                raise invalid(
+                    "saved attribution needs a pinned version and exact observation recipes"
+                )
+        elif self.recipes is not None:
+            raise invalid("saved attribution recipes require their source inventory")
+        keys = {key.input_id for key in self.keys}
+        required_keys = {key for source in self.sources for key in source.key_inputs}
+        if len(keys) != len(self.keys) or keys != required_keys:
+            raise invalid("saved attribution must own exactly its key inputs")
+        for output in self.outputs:
+            if output.mode != "level" and (output.baseline is None or output.pairing is None):
+                raise invalid("change attribution needs both endpoints and their pairing")
+            for endpoint in (output.current, output.baseline):
+                if endpoint is not None and (
+                    not 0 <= endpoint.source_index < len(self.sources)
+                    or ".".join(endpoint.path) not in self.sources[endpoint.source_index].quantities
+                ):
+                    raise invalid(
+                        "saved attribution endpoint does not select an observation output"
+                    )
+
+
+@dataclass(frozen=True, slots=True)
 class ArtifactManifest:
     store_id: str
     artifact_id: str
@@ -197,7 +315,8 @@ class ArtifactManifest:
     metadata: StoredFrameMetadata
     method_facts: tuple[SavedFrameMethodFacts, ...] = ()
     description: str | None = None
-    semantics_version: Literal["frame.v17"] = "frame.v17"
+    attribution: SavedFrameAttribution | None = None
+    semantics_version: Literal["frame.v18"] = "frame.v18"
 
     @property
     def result_id(self) -> str:
@@ -216,7 +335,7 @@ class ArtifactManifest:
         for name in ("store_id", "artifact_id", "session_id", "run_id"):
             require_data_text(getattr(self, name), f"artifact.{name}")
         if (
-            (type(self.data), self.semantics_version) != (ArtifactData, "frame.v17")
+            (type(self.data), self.semantics_version) != (ArtifactData, "frame.v18")
             or type(self.metadata) is not StoredFrameMetadata
             or (self.description is not None and type(self.description) is not str)
             or type(self.method_facts) is not tuple
@@ -236,6 +355,11 @@ class ArtifactManifest:
                 "artifact.methods",
             )
         require_complete_structure(self.data.schema)
+        if self.attribution is not None and not set(self.data.schema.value_paths).issuperset(
+            {output.path for output in self.attribution.outputs}
+            | {path for path, _ in self.attribution.rejections}
+        ):
+            raise invalid("attribution paths differ from the committed output")
         layouts = dict(coordinate_attachment_schemas(self.data.schema))
         if set(layouts) != {part.name for part in self.data.attachments} or any(
             layouts[part.name] != part.schema for part in self.data.attachments

@@ -103,6 +103,10 @@ def test_clickhouse_attribute_input_carriers(
             level = current.attribute(by=(tenant,)).compute().to_pandas()
             assert level["contribution.n"].tolist() == [2, 1]
             compared = current.compare({"baseline": mv.baseline(baseline)}).compute()
+            if shape == "enum8":
+                saved = compared.persist()
+                resumed = mv.session.resume(saved.session_id)
+                compared = resumed.persisted_frame(saved.artifact_id)
             report = compared.attribute(by=(tenant,)).compute().to_pandas()
             assert report["contribution.baseline.absolute.n"].tolist() == [1, 0]
             assert report["contribution.baseline.relative.n"].tolist() == [0.5, 0]

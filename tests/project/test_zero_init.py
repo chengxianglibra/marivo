@@ -53,7 +53,7 @@ def test_analysis_session_creates_state_without_manifest_or_models(
 
     assert session.project_root == tmp_path
     assert (
-        tmp_path / ".marivo" / "analysis" / "generations" / "v29" / "session_store.db"
+        tmp_path / ".marivo" / "analysis" / "generations" / "v30" / "session_store.db"
     ).is_file()
 
 

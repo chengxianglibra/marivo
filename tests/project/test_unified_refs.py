@@ -19,8 +19,8 @@ from marivo._kernel.refs import (
     SemanticKind,
     SemanticKindTag,
     TimeDimensionKind,
-    _decode_ref_key,
     _decode_ref_payload,
+    decode_ref_key,
 )
 from marivo._kernel.refs import (
     ref as ref_factory,
@@ -100,7 +100,7 @@ def test_current_ref_payload_and_canonical_key_decode() -> None:
         )
         == ref
     )
-    assert _decode_ref_key("metric:sales.revenue") == ref
+    assert decode_ref_key("metric:sales.revenue") == ref
 
 
 class _MetricEnvelope(BaseModel):

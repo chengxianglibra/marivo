@@ -2,8 +2,8 @@
 
 Edges carry the closed input role and the ordered usage position inside the
 consuming node, so ``m + m`` keeps two uses of one shared definition.
-Fingerprints are process-local identities of the canonical computation; there
-is no persistence codec, decoder, or Ibis mirror.
+Fingerprints identify canonical computations. Saved attribution encodes its
+observation inputs separately in the attribution wire format.
 """
 
 from __future__ import annotations

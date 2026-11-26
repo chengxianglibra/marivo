@@ -22,10 +22,15 @@ if TYPE_CHECKING:
     from marivo.analysis.core.frame_data import (
         CompletedFrameData,
         CompletedFrameResult,
+        PreparedFrameAttribution,
     )
     from marivo.analysis.core.frame_method_facts import FrameMethodFacts
     from marivo.analysis.materialization.graph_reading import FramePreview
-    from marivo.analysis.model.artifact_data import ArtifactManifest
+    from marivo.analysis.model.artifact_data import (
+        ArtifactManifest,
+        ParquetHandle,
+        SavedAttributionKey,
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,13 +68,7 @@ class LocalFrameServices:
     def _manifest(self, backing: StoredFrameBacking) -> ArtifactManifest:
         """Validate the exact captured commit without opening result payloads."""
         manifest = open_manifest(self.store, self.session_ref, backing.artifact_id)
-        selected = StoredFrameBacking(
-            manifest.artifact_id,
-            manifest.data,
-            manifest.metadata,
-            manifest.method_facts,
-            manifest.description,
-        )
+        selected = StoredFrameBacking.from_manifest(manifest)
         if selected != backing:
             raise invalid("selected Frame commit metadata changed")
         return manifest
@@ -85,9 +84,14 @@ class LocalFrameServices:
     def open_frame(self, artifact_id: str) -> StoredFrameBacking:
         """Validate one same-Session committed descriptor, without payload reads."""
         value = open_manifest(self.store, self.session_ref, artifact_id)
-        return StoredFrameBacking(
-            value.artifact_id, value.data, value.metadata, value.method_facts, value.description
-        )
+        return StoredFrameBacking.from_manifest(value)
+
+    def read_attribution_keys(self, key: SavedAttributionKey) -> CompletedFrameData:
+        """Read an owned, detached Population key checkpoint by its receipt."""
+        return FrameReader(self.store, self.session_ref).attribution_keys(key)
+
+    def read_attribution_recipes(self, handle: ParquetHandle) -> tuple[str, ...]:
+        return FrameReader(self.store, self.session_ref).attribution_recipes(handle)
 
     def read_method_facts(self, backing: StoredFrameBacking) -> tuple[FrameMethodFacts, ...]:
         """Consume checked owned method payloads without reading current rows."""
@@ -106,7 +110,11 @@ class LocalFrameServices:
         return FrameReader(self.store, self.session_ref).preview(backing, n)
 
     def publish(
-        self, result: CompletedFrameResult, *, description: str | None = None
+        self,
+        result: CompletedFrameResult,
+        *,
+        description: str | None = None,
+        attribution: PreparedFrameAttribution | None = None,
     ) -> StoredFrameBacking:
         """Publish an already completed result through the original local Store."""
         if type(self) is not LocalFrameServices:
@@ -117,5 +125,5 @@ class LocalFrameServices:
                 "frame.persist",
             )
         return terminal_publication.publish_completed(
-            self.store, self.session_ref, result, description=description
+            self.store, self.session_ref, result, description=description, attribution=attribution
         )

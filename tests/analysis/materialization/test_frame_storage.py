@@ -1,4 +1,4 @@
-"""Store28 Frame protocol, source-free lifecycle, sequence and atomic publication."""
+"""Store 30 Frame protocol, source-free lifecycle, sequence and atomic publication."""
 
 from __future__ import annotations
 
@@ -518,8 +518,8 @@ with patch.object(Session, "catalog", property(forbidden)), patch.object(SourceS
 def test_sole_protocol_and_exact_closed_fields(local: LocalFrameServices) -> None:
     saved = ordinary(local).persist()
     value = manifest(saved)
-    assert FORMAT == "marivo.frame_output/v17"
-    assert local.store.layout.generation == 29
+    assert FORMAT == "marivo.frame_output/v18"
+    assert local.store.layout.generation == 30
     assert decode(encode(value), ArtifactManifest) == value
     assert value.result_id == value.metadata.result_id
     restored = terminal_store.complete_metadata(value)
@@ -919,7 +919,7 @@ def test_saved_frame_storage_failure_preserves_recovery_action(
     assert pd.isna(values.iloc[0]) and values.iloc[1:].tolist() == [1, 2]
 
 
-@pytest.mark.parametrize("generation", [11, 12, 13, 14, 16, 23, 24, 27])
+@pytest.mark.parametrize("generation", [11, 12, 13, 14, 16, 23, 24, 27, 29])
 def test_old_store_coexists_without_any_byte_changes(tmp_path: Path, generation: int) -> None:
     old = tmp_path / f".marivo/analysis/generations/v{generation}/session_store.db"
     old.parent.mkdir(parents=True)
@@ -1202,7 +1202,7 @@ def test_every_old_generation_entry_preserves_old_tree(
         if path.is_file()
     }
     assert after == before
-    assert (old.parent.parent / "v29").exists()
+    assert (old.parent.parent / "v30").exists()
 
 
 def test_old_manifest_cannot_enter_any_current_read(local: LocalFrameServices) -> None:
@@ -2627,20 +2627,20 @@ def test_equal_origin_digest_does_not_skip_consumed_input_receipts(
         first.align(second, on=((first.axes[0], second.axes[0]),)).compute()
 
 
-def test_source_report_and_observed_parent_reopen_without_declarations(
+def test_cold_parent_and_attribute_report_remain_readable_without_sources(
     attribute_session: Session,
 ) -> None:
-    """The real producer's facts survive process exit while source qualification does not."""
+    """Reopening and fixed operations need no Catalog, including unsupported targets."""
 
     session = attribute_session
     amount = catalog_value(session.catalog, "sales.facts.amount", kind="measure")
     channel = catalog_value(session.catalog, "sales.facts.channel", kind="dimension")
     observed = session.observe({"q": amount.sum()}).compute().persist()
     report = observed.attribute(by=(channel,)).compute().persist()
-    assert observed._derivation is not None
     script = """
 import os, sys
 from unittest.mock import patch
+from ibis import _
 import marivo.analysis as mv
 from marivo.analysis.session.core import Session
 from marivo.analysis.errors import AnalysisError
@@ -2653,15 +2653,16 @@ with patch.object(Session, 'catalog', property(forbidden)), patch.object(SourceS
     session = mv.session.resume(sys.argv[2])
     observed = session.persisted_frame(sys.argv[3])
     report = session.persisted_frame(sys.argv[4])
-    assert observed._derivation is None
-    assert observed.compute()._derivation is None
+    assert observed.read_page().to_pandas()['q'].tolist() == [440]
+    arithmetic = observed.select({'q': observed['q'] + 1}).persist()
+    assert arithmetic.to_pandas()['q'].tolist() == [441]
     try:
-        from ibis import _
-        observed.attribute(by=(_.channel,))
+        session.persisted_frame(arithmetic.artifact_id).attribute(by=(_.channel,))
     except AnalysisError as error:
-        assert 'retained source declaration' in error.expected
+        assert 'direct captured Metric or comparison outputs' == error.expected
+        assert 'ValueBinary' in error.received
     else:
-        raise AssertionError('reopened parent recovered source qualification')
+        raise AssertionError('arithmetic output was accepted as a direct Metric')
     target = report.method_facts[0].parents[0].metrics[0]
     assert target.kind == 'level'
     assert target.total.value == target.observed_total.value == 440
@@ -2669,6 +2670,10 @@ with patch.object(Session, 'catalog', property(forbidden)), patch.object(SourceS
     copied = report.select({'twice': report['contribution.q'] * 2}).compute().persist()
     assert copied.method_facts == report.method_facts
     assert copied.to_pandas()['twice'].sum() == 880
+channel = session.catalog.get("dimension:sales.facts.channel")
+fresh = observed.compute().attribute(by=(channel,)).persist()
+assert fresh.to_pandas()['contribution.q'].tolist() == [260, 180]
+assert len({r.read_id for r in fresh.source_reads} - {r.read_id for r in observed.source_reads}) == 1
 """
     process = subprocess.run(
         [
@@ -2685,6 +2690,118 @@ with patch.object(Session, 'catalog', property(forbidden)), patch.object(SourceS
         capture_output=True,
     )
     assert process.returncode == 0, process.stdout + process.stderr
+
+
+def test_cold_change_attribution_uses_original_predicates_and_detached_population_keys(
+    attribute_session: Session,
+) -> None:
+    session = attribute_session
+    amount = catalog_value(session.catalog, "sales.facts.amount", kind="measure")
+    phase = catalog_value(session.catalog, "sales.facts.phase", kind="dimension")
+    channel = catalog_value(session.catalog, "sales.facts.channel", kind="dimension")
+    amounts = session.observe({"q": amount.sum()}, by=(channel,), where=phase == "base")
+    eligible = amounts.where(amounts["q"] >= 100)
+    keys = session.population_from(eligible, on=((eligible.axes[0], channel),))
+    prior = session.observe({"q": amount.sum()}, where=(phase == "base") & mv.in_population(keys))
+    current = session.observe(
+        {"q": amount.sum()}, where=(phase == "current") & mv.in_population(keys)
+    )
+    compared = current.compare({"base": mv.baseline(prior)})
+    saved = compared.select({"q": compared["base.absolute.q"]}).persist()
+    assert saved.to_pandas()["q"].tolist() == [40]
+    root = session.project_root
+    with duckdb.connect(str(root / "method-facts.duckdb")) as connection:
+        connection.execute("UPDATE facts SET amount = 200 WHERE id = 3")
+        connection.execute("UPDATE facts SET amount = 20 WHERE id = 2")
+        connection.execute(
+            "INSERT INTO facts VALUES (5,'base','east','C',150),(6,'current','east','C',500),"
+            "(7,'shadow','east','A',4000)"
+        )
+    script = """
+import os, sys
+import marivo.analysis as mv
+os.environ['MARIVO_PROJECT_ROOT'] = sys.argv[1]
+session = mv.session.resume(sys.argv[2])
+original = session.persisted_frame(sys.argv[3])
+assert original.to_pandas()['q'].tolist() == [40]
+copied = original.select({'change': original['q']}).compute().persist()
+frame = session.persisted_frame(copied.artifact_id)
+channel = session.catalog.get('dimension:sales.facts.channel')
+report = frame.attribute(by=(channel,)).persist()
+rows = report.to_pandas().set_index('channel')
+assert rows['contribution.change'].to_dict() == {'A': 100, 'B': 60}, rows
+assert rows['observed_total.change'].tolist() == [40, 40]
+assert rows['total.change'].tolist() == [160, 160]
+assert original.to_pandas()['q'].tolist() == [40]
+new_reads = {r.read_id for r in report.source_reads} - {r.read_id for r in frame.source_reads}
+assert new_reads
+"""
+    process = subprocess.run(
+        [sys.executable, "-c", script, str(root), session.id, saved.artifact_id],
+        cwd=Path(__file__).resolve().parents[3],
+        text=True,
+        capture_output=True,
+    )
+    assert process.returncode == 0, process.stdout + process.stderr
+
+
+def test_cold_change_preserves_separately_evaluated_population_keys(
+    attribute_session: Session,
+) -> None:
+    session = attribute_session
+    amount = catalog_value(session.catalog, "sales.facts.amount", kind="measure")
+    phase = catalog_value(session.catalog, "sales.facts.phase", kind="dimension")
+    channel = catalog_value(session.catalog, "sales.facts.channel", kind="dimension")
+    totals = session.observe({"q": amount.sum()}, by=(channel,), where=phase == "base")
+    eligible = totals.where(totals["q"] >= 100)
+    same_population = session.population_from(eligible, on=((eligible.axes[0], channel),))
+    members = mv.in_population(same_population)
+    baseline = session.observe({"q": amount.sum()}, where=(phase == "base") & members).compute()
+    with duckdb.connect(str(session.project_root / "method-facts.duckdb")) as connection:
+        connection.execute("UPDATE facts SET amount = 20 WHERE id = 2")
+    current = session.observe({"q": amount.sum()}, where=(phase == "current") & members).compute()
+    compared = current.compare({"base": mv.baseline(baseline)})
+    saved = compared.select({"change": compared["base.absolute.q"]}).persist()
+    reopened = mv.session.resume(session.id).persisted_frame(saved.artifact_id)
+    assert reopened.to_pandas()["change"].tolist() == [-40]
+    for frame in (saved, reopened):
+        rows = frame.attribute(by=(channel,)).to_pandas().set_index("channel")
+        assert rows["contribution.change"].to_dict() == {"A": 60, "B": -20}
+        assert rows["total.change"].tolist() == [40, 40]
+
+
+def test_cold_attribution_checks_each_owned_copy_of_shared_population_keys(
+    attribute_session: Session,
+) -> None:
+    session = attribute_session
+    amount = catalog_value(session.catalog, "sales.facts.amount", kind="measure")
+    channel = catalog_value(session.catalog, "sales.facts.channel", kind="dimension")
+    keys = session.observe({"count": amount.count()}, by=(channel,))
+    population = session.population_from(keys, on=((keys.axes[0], channel),))
+    original = session.observe({"q": amount.sum()}, where=mv.in_population(population)).persist()
+    left = session.persisted_frame(original.artifact_id)
+    copied = left.select({"q": left["q"]}).persist()
+    right = session.persisted_frame(copied.artifact_id)
+    compared = left.compare({"copy": mv.baseline(right)})
+    selected = compared.select({"difference": compared["copy.absolute.q"]})
+    assert selected.attribute(by=(channel,)).to_pandas()["contribution.difference"].tolist() == [
+        0,
+        0,
+    ]
+
+    descriptor = manifest(copied).attribution
+    assert descriptor is not None
+    (snapshot,) = descriptor.keys
+    key_file = session.project_root / snapshot.data.rows.receipt.project_relative_path
+    (key_file / "data.parquet").unlink()
+    assert right.read_page().to_pandas()["q"].tolist() == [440]
+    with pytest.raises(StorageAccessError):
+        selected.attribute(by=(channel,))
+
+    reverse = right.compare({"original": mv.baseline(left)})
+    level = reverse.select({"q": reverse["original.baseline.q"]})
+    rows = level.attribute(by=(channel,)).to_pandas().set_index("channel")
+    assert rows["contribution.q"].to_dict() == {"A": 260, "B": 180}
 
 
 def test_readable_calendar_projection_uses_sparse_keys_and_current_order(

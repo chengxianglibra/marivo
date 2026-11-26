@@ -1,13 +1,15 @@
-"""Compact process-local declarations, independent of completed Frame backings."""
+"""Transport attribution declarations through supported Frame operations."""
 
 from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import replace
 from typing import TYPE_CHECKING
+from uuid import uuid4
 
 from marivo._definition.query import FilterValues, SelectValues, TopValues, ValueBinary, ValueSlot
 from marivo._definition.relations import ObserveQuery
+from marivo.analysis.binding.graph import bind_key_snapshots
 from marivo.analysis.core.frame_data import (
     CompletedFrameResult,
     DerivationTarget,
@@ -15,6 +17,7 @@ from marivo.analysis.core.frame_data import (
     FrameDerivation,
     FrameKeyDependency,
     FrameNode,
+    FrozenFrameKeyInput,
     MemoryFrameBacking,
     OperationFrameBinding,
     SourceFrameBinding,
@@ -29,7 +32,6 @@ from marivo.analysis.core.frame_operations import (
 from marivo.analysis.materialization.frame_services import LocalFrameServices
 from marivo.analysis.model.data_schema import DataSchema
 from marivo.analysis.model.frame_contracts import (
-    FrameKeyInput,
     frame_backing,
     frame_derivation_of,
     frame_local,
@@ -278,9 +280,11 @@ def _align(
 def uses_frame_keys(declaration: FrameDerivation | None) -> bool:
     """Identify retained key inputs before evaluating a source declaration."""
     return declaration is not None and any(
-        output.target.current.binding.frame_key_inputs
-        or (output.target.baseline is not None and output.target.baseline.binding.frame_key_inputs)
+        isinstance(metric.source, SourceFrameBinding)
+        and any(not isinstance(dep, FrozenFrameKeyInput) for dep in metric.source.frame_key_inputs)
         for output in declaration.outputs
+        for metric in (output.target.current, output.target.baseline)
+        if metric is not None
     )
 
 
@@ -293,47 +297,55 @@ def complete_declaration(
     """Replace source key dependencies with detached coordinate-only carriers."""
     if declaration is None:
         return None
-    cache: dict[int, SourceMetric] = {}
-    frozen_inputs: dict[str, FrameKeyDependency] = {}
+    bindings: dict[int, SourceFrameBinding] = {}
+    frozen_inputs: dict[str, FrozenFrameKeyInput] = {}
+
+    def freeze(dependency: FrameKeyDependency) -> FrozenFrameKeyInput:
+        if isinstance(dependency, FrozenFrameKeyInput):
+            return dependency
+        if dependency.input_id in frozen_inputs:
+            return frozen_inputs[dependency.input_id]
+        original = dependency.frame
+        local = frame_local(original)
+        assert isinstance(local, LocalFrameServices)
+        data = keys.get(dependency.input_id)
+        if data is None:
+            backing = frame_backing(original)
+            assert isinstance(backing, MemoryFrameBacking)
+            data = key_checkpoint(backing.data)
+        lineage = directory(
+            data.schema,
+            (),
+            tuple(original.lineage.axes.values()),
+            domain=lineage_domain(original.lineage),
+        )
+        snapshot_id = "keys_" + uuid4().hex
+        carrier = bind_key(
+            local, CompletedFrameResult(data, replace(metadata, lineage=lineage)), snapshot_id
+        )
+        captured = FrozenFrameKeyInput(snapshot_id, carrier)
+        frozen_inputs[dependency.input_id] = captured
+        return captured
 
     def complete(metric: SourceMetric) -> SourceMetric:
-        previous = cache.get(id(metric))
-        if previous is not None:
-            return previous
-        frozen = []
-        for dependency in metric.binding.frame_key_inputs:
-            prior = frozen_inputs.get(dependency.input_id)
-            if prior is not None:
-                frozen.append(prior)
-                continue
-            original = dependency.frame
-            local = frame_local(original)
-            assert isinstance(local, LocalFrameServices)
-            data = keys.get(dependency.input_id)
-            if data is None:
-                backing = frame_backing(original)
-                if isinstance(backing, MemoryFrameBacking):
-                    data = key_checkpoint(backing.data)
-                else:
-                    raise AssertionError("Evaluated source key dependency has no checkpoint")
-            # The carrier is deliberately source-free and contains no value history.
-            lineage = directory(
-                data.schema,
-                (),
-                tuple(original.lineage.axes.values()),
-                domain=lineage_domain(original.lineage),
+        source = metric.source
+        if not isinstance(source, SourceFrameBinding) or not source.frame_key_inputs:
+            return metric
+        if id(source) not in bindings:
+            frozen = tuple(freeze(dep) for dep in source.frame_key_inputs)
+            ids = {
+                dep.input_id: snapshot.input_id
+                for dep, snapshot in zip(source.frame_key_inputs, frozen, strict=True)
+                if dep is not snapshot
+            }
+            bindings[id(source)] = (
+                replace(
+                    source, graph=bind_key_snapshots(source.graph, ids), frame_key_inputs=frozen
+                )
+                if ids
+                else source
             )
-            carrier = bind_key(
-                local,
-                CompletedFrameResult(data, replace(metadata, lineage=lineage)),
-                dependency.input_id,
-            )
-            captured = FrameKeyInput(dependency.input_id, carrier)
-            frozen_inputs[dependency.input_id] = captured
-            frozen.append(captured)
-        result = replace(metric, binding=replace(metric.binding, frame_key_inputs=tuple(frozen)))
-        cache[id(metric)] = result
-        return result
+        return replace(metric, source=bindings[id(source)])
 
     return FrameDerivation(
         tuple(

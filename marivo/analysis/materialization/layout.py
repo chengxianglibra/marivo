@@ -14,7 +14,7 @@ class MaterializationLayout:
     project_root: Path
 
     @property
-    def generation(self) -> Literal[29]:
+    def generation(self) -> Literal[30]:
         return ANALYSIS_STORE_GENERATION
 
     def __post_init__(self) -> None:

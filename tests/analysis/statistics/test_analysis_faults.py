@@ -36,7 +36,7 @@ def test_terminal_schema_and_manifest_authority_rejects_damage(
             (artifact_id,),
         ).fetchone()[0]
     body = json.loads(payload)
-    assert body["format"] == "marivo.frame_output/v17"
+    assert body["format"] == "marivo.frame_output/v18"
     missing_value = deepcopy(body)
     schema = missing_value["value"]["fields"]["data"]["fields"]["schema"]["fields"]
     schema["values"] = schema["values"][:-1]

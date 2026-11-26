@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import fields, is_dataclass, replace
+from dataclasses import replace
 from datetime import datetime, timezone
 
 import ibis
@@ -12,7 +12,7 @@ import ibis.expr.types as ir
 import pandas as pd
 
 from marivo._definition.observations import ContributionBinding
-from marivo._definition.relations import LiteralPopulation, ObserveQuery
+from marivo._definition.relations import ObserveQuery
 from marivo._definition.types import (
     CalendarCoordinate,
     CalendarOrigin,
@@ -26,7 +26,7 @@ from marivo._kernel.temporal_grid import TimeShiftAbsent, TimeShiftMatch
 from marivo._kernel.timezones import normalize_timezone
 from marivo._kernel.validation import is_instance
 from marivo.analysis.binding.calendar_keys import require_window_endpoints, window_endpoint_keys
-from marivo.analysis.binding.graph import BoundGraph
+from marivo.analysis.binding.graph import BoundGraph, rebind_graph_leaves
 from marivo.analysis.binding.windows import bind_windows
 from marivo.analysis.compiler.calendar import builtin_key, builtin_wall_key
 from marivo.analysis.core.attachments import OutputAttachment
@@ -461,22 +461,11 @@ def _replace_calendar(
     value: object, original: CalendarCoordinate, replacement: CalendarCoordinate
 ) -> object:
     """Rebind closed graph facts, including CalendarKeys nested in Populations."""
-    if isinstance(value, CalendarCoordinate):
-        return replacement if value == original else value
-    if isinstance(value, LiteralPopulation):
-        return value  # Explicit physical keys keep their captured identity.
-    if isinstance(value, tuple):
-        items = tuple(_replace_calendar(item, original, replacement) for item in value)
-        return value if all(a is b for a, b in zip(value, items, strict=True)) else items
-    if is_dataclass(value) and not isinstance(value, type):
-        changes: dict[str, object] = {}
-        for field in fields(value):
-            before: object = getattr(value, field.name)
-            after = _replace_calendar(before, original, replacement)
-            if before is not after:
-                changes[field.name] = after
-        return replace(value, **changes) if changes else value
-    return value
+    return rebind_graph_leaves(
+        value,
+        CalendarCoordinate,
+        lambda calendar: replacement if calendar == original else calendar,
+    )
 
 
 def _interval_windows(

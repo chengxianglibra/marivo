@@ -75,6 +75,7 @@ from marivo.analysis.dsl.frame_attribute_sources import (
 from marivo.analysis.dsl.frame_attribute_target import (
     target_comparison as _target_comparison,
 )
+from marivo.analysis.dsl.frame_attribution_storage import resolve_attribution
 from marivo.analysis.dsl.population import Population, _axes, _owner, product
 from marivo.analysis.materialization.frame_services import LocalFrameServices
 from marivo.analysis.model.attribute_game_errors import AttributeGameError
@@ -697,7 +698,7 @@ def bind_attribute_reports(
         reject(
             "a retained source declaration on this Frame instance",
             repr((frame_logical_schema(parent).value_paths, ordinary_axes)),
-            "Use the same-process compute/persist return value, or supply the original Metric, where, membership rules, time scopes and comparison. Bridge the saved complete ordinary keys "
+            "Select an output with a retained observation, or supply the original Metric, where, membership rules, time scopes and comparison. Bridge the saved complete ordinary keys "
             + repr(ordinary_axes)
             + " with session.population_from(saved_frame, on=...) and in_population before observe/compare. Reconstruct temporal periods and their original correspondence explicitly from saved coordinate facts.",
             "frame.attribute",
@@ -717,6 +718,7 @@ def bind_attribute_reports(
             canonical_id="analysis_frame.attribute",
         )
 
+    declaration = resolve_attribution(parent, declaration)
     selected_games = tuple(
         _requires_replacement_game(parent, target, by) for target in declaration.outputs
     )

@@ -45,7 +45,7 @@ Session 固定其首次加载 Catalog 时的语义版本。`resume` 和 `get_or_
 之后的语义修改只在新 Session 中生效。用 `session.semantic_version` 读取该版本；重开已保存的
 Frame 不需要 Catalog。
 
-两个绝对变化仍为 -100，因为这里读取的是保存的比较结果。可以继续对 `reopened` 执行支持的 Frame 运算；若要保存派生结果，对派生 Frame 显式调用 `persist()`。若需获取新的来源值，应基于所需定义构造并执行新的来源观测。
+两个绝对变化仍为 -100，因为这里读取的是保存的比较结果。可以继续对 `reopened` 执行支持的 Frame 运算；若要保存派生结果，对派生 Frame 显式调用 `persist()`。选出受支持的直接输出后，可调用 `attribute(by=...)`，为保存的父键重新读取细分贡献。报告通过 `observed_total` 保留原观察值。
 
 `read_page(...).to_pandas()` 返回包含可读坐标名和值名称以及独立存在性列的平面表副本。CSV 适合分享数值，但不会保留类型化分析元数据或冻结时间解释；若要继续进行类型化分析，请保留原 Frame。合并导出表前检查单位与键。
 

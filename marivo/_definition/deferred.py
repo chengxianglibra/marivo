@@ -9,14 +9,12 @@ to the consuming semantic layer.
 from __future__ import annotations
 
 import hashlib
-import inspect
 import json
 import operator
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Final, NoReturn
 
-import ibis
 import ibis.expr.operations as ops
 import ibis.expr.types as ir
 from ibis.common.deferred import (
@@ -95,6 +93,13 @@ from marivo._definition.deferred_values import semantic_input as semantic_input
 from marivo._definition.graph_encoding import DefinitionEncoder, fingerprint
 from marivo._definition.graph_traversal import _collect_refs, direct_refs
 from marivo._definition.grouping import grouping_binding
+from marivo._definition.native_recipe_operations import (
+    BINARY_SYMBOLS,
+    NATIVE_FUNCTIONS,
+)
+from marivo._definition.native_recipe_operations import (
+    NATIVE_METHODS as NATIVE_METHODS,
+)
 from marivo._definition.parameter_recipes import (
     CoordinatesParameter,
     ParameterResolver,
@@ -161,58 +166,11 @@ _IBIS_LITERAL_TYPES: Final = (
     ir.TimestampScalar,
     ir.NullScalar,
 )
-NATIVE_METHODS: Final = frozenset(
-    {
-        "abs",
-        "sqrt",
-        "round",
-        "cast",
-        "ifelse",
-        "coalesce",
-        "nullif",
-        "isnull",
-        "notnull",
-        "name",
-        "clip",
-        "log",
-        "exp",
-        "least",
-        "greatest",
-        "cases",
-        "isin",
-    }
-)
-_TOP_FUNCTIONS: Final = (
-    (ibis.ifelse, inspect.unwrap(ibis.ifelse), "ifelse"),
-    (ibis.coalesce, inspect.unwrap(ibis.coalesce), "coalesce"),
-    (ibis.cases, inspect.unwrap(ibis.cases), "cases"),
-    (ibis.least, inspect.unwrap(ibis.least), "least"),
-    (ibis.greatest, inspect.unwrap(ibis.greatest), "greatest"),
-    (ibis.literal, inspect.unwrap(ibis.literal), "literal"),
-)
-_BINARY_SYMBOLS: Final = (
-    (operator.add, "add"),
-    (operator.sub, "subtract"),
-    (operator.mul, "multiply"),
-    (operator.truediv, "divide"),
-    (operator.floordiv, "floor_divide"),
-    (operator.mod, "modulus"),
-    (operator.pow, "power"),
-    (operator.eq, "equal"),
-    (operator.ne, "not_equal"),
-    (operator.lt, "less"),
-    (operator.le, "less_equal"),
-    (operator.gt, "greater"),
-    (operator.ge, "greater_equal"),
-    (operator.and_, "and"),
-    (operator.or_, "or"),
-    (operator.xor, "xor"),
-)
 
 
 def admitted_function(value: object) -> bool:
     """Check identity of approved public Ibis constructors, without calling them."""
-    return any(value is public for public, _, _ in _TOP_FUNCTIONS)
+    return any(value is public for public, _, _ in NATIVE_FUNCTIONS)
 
 
 def declare(value: Deferred, declaration: DeclarationRecord) -> Deferred:
@@ -417,7 +375,7 @@ class _Inspector:
     def _visit_operator(self, recipe: Resolver, path: tuple[str, ...]) -> bool:
         if type(recipe) is BinaryOperator:
             symbol = next(
-                (name for function, name in _BINARY_SYMBOLS if recipe.func is function), None
+                (name for function, name in BINARY_SYMBOLS if recipe.func is function), None
             )
             if symbol is None:
                 self.reject(recipe, path)
@@ -574,7 +532,7 @@ class _Inspector:
         function = recipe.func
         if type(function) is Just:
             symbol = next(
-                (name for _, actual, name in _TOP_FUNCTIONS if function.value is actual), None
+                (name for _, actual, name in NATIVE_FUNCTIONS if function.value is actual), None
             )
             if symbol is None:
                 self.reject(recipe, path)
@@ -980,7 +938,7 @@ def capture_function_call(
     function: object, args: tuple[object, ...], kwargs: dict[str, object]
 ) -> None:
     """Validate one admitted top constructor before a declaration invokes it."""
-    actual = next((actual for public, actual, _ in _TOP_FUNCTIONS if function is public), None)
+    actual = next((actual for public, actual, _ in NATIVE_FUNCTIONS if function is public), None)
     if actual is None:
         invalid("Expected an admitted top-level Ibis constructor.")
     _Inspector(capture=True).visit(Call(Just(actual), *args, **kwargs), (), identity=True)

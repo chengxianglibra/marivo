@@ -1,4 +1,4 @@
-"""Decode closed scalar values from terminal metadata."""
+"""Encode and decode closed scalar values in terminal metadata."""
 
 from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
@@ -7,6 +7,26 @@ import pyarrow as pa
 
 from marivo.analysis.materialization.contracts import _obj, _text
 from marivo.analysis.model.receipts import invalid
+
+
+def encode_wire_scalar(value: object) -> dict[str, object] | None:
+    if isinstance(value, timedelta):
+        return {
+            "scalar": "timedelta",
+            "value": str((value.days * 86400 + value.seconds) * 1000000 + value.microseconds),
+        }
+    if isinstance(value, (pa.Date32Scalar, pa.TimestampScalar, pa.DurationScalar)):
+        dtype = value.type
+        if isinstance(dtype, pa.TimestampType):
+            return {"scalar": "arrow_timestamp", "value": [dtype.unit, dtype.tz, value.value]}
+        if isinstance(dtype, pa.DurationType):
+            return {"scalar": "arrow_duration", "value": [dtype.unit, value.value]}
+        return {"scalar": "arrow_date", "value": value.value}
+    if isinstance(value, Decimal):
+        return {"scalar": "Decimal", "value": str(value)}
+    if isinstance(value, (date, datetime)):
+        return {"scalar": type(value).__name__, "value": value.isoformat()}
+    return None
 
 
 def decode_wire_scalar(value: object) -> object:

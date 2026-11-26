@@ -55,7 +55,7 @@ def provider() -> DisclosureProvider:
                 "analysis_frame.read_periods",
             ),
             constraints=(
-                "Ordinary operations consume current data. An instance may retain a source declaration for explicit attribute rereads; independent reopen has no declaration.",
+                "Ordinary operations consume current data. Explicit attribute on supported saved outputs binds retained observations to the Session's pinned semantic version.",
                 "Pending construction does not read business data. persist evaluates pending inputs once and publishes the result; read saved data with read_page or show.",
             ),
         ),

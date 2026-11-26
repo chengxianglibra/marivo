@@ -1,17 +1,14 @@
-"""Closed terminal-output codec; no semantic, graph or continuation variants."""
+"""Closed terminal-output codec with inert attribution descriptors."""
 
 from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, is_dataclass
-from datetime import date, datetime, timedelta
-from decimal import Decimal
 from functools import cache
-from types import MappingProxyType, UnionType
-from typing import Literal, TypeVar, Union, get_args, get_origin, get_type_hints
+from types import MappingProxyType
+from typing import TypeVar, get_type_hints
 
-import pyarrow as pa
-
+from marivo._kernel.wire_types import matches_wire_type
 from marivo.analysis.core.frame_level_facts import (
     FrameLevelAdditiveMethod,
     FrameLevelDivisionMethod,
@@ -48,11 +45,18 @@ from marivo.analysis.materialization.contracts import _array, _obj, _text, parse
 from marivo.analysis.materialization.terminal_scalars import (
     decode_wire_scalar as _decode_wire_scalar,
 )
+from marivo.analysis.materialization.terminal_scalars import encode_wire_scalar
 from marivo.analysis.model.artifact_data import (
     ArtifactData,
     ArtifactManifest,
     ParquetHandle,
     SavedAttachment,
+    SavedAttributionEndpoint,
+    SavedAttributionKey,
+    SavedAttributionOutput,
+    SavedAttributionPairing,
+    SavedAttributionSource,
+    SavedFrameAttribution,
     SavedFrameMethodFacts,
 )
 from marivo.analysis.model.data_schema import (
@@ -160,6 +164,12 @@ class InvocationInput:
 
 
 _RECORDS = (
+    SavedFrameAttribution,
+    SavedAttributionEndpoint,
+    SavedAttributionKey,
+    SavedAttributionOutput,
+    SavedAttributionPairing,
+    SavedAttributionSource,
     FrameInstantSourceTime,
     FrameWallClockSourceTime,
     FrameCivilDateSourceTime,
@@ -275,9 +285,9 @@ _RECORDS = (
 )
 _TYPES = {record.__name__: record for record in _RECORDS}
 T = TypeVar("T", ArtifactManifest, InvocationInput)
-FORMAT = "marivo.frame_output/v17"
+FORMAT = "marivo.frame_output/v18"
 
-# One closed Store28 field inventory. No older field set or dataclass fallback.
+# One closed Store 30 field inventory.
 _FIELDS = {
     "FrameInstantSourceTime": ("axis", "physical_type", "consumption_timezone", "kind"),
     "FrameWallClockSourceTime": (
@@ -382,8 +392,22 @@ _FIELDS = {
         "metadata",
         "method_facts",
         "description",
+        "attribution",
         "semantics_version",
     ),
+    "SavedFrameAttribution": (
+        "semantic_version",
+        "sources",
+        "outputs",
+        "rejections",
+        "recipes",
+        "keys",
+    ),
+    "SavedAttributionEndpoint": ("source_index", "path", "axis_positions", "fixed_axes"),
+    "SavedAttributionKey": ("input_id", "data"),
+    "SavedAttributionOutput": ("path", "mode", "current", "baseline", "pairing", "align_side"),
+    "SavedAttributionPairing": ("alias", "pairs", "match"),
+    "SavedAttributionSource": ("semantic_state", "quantities", "key_inputs"),
     "ArtifactData": ("schema", "rows", "attachments"),
     "DataSchema": (
         "axes",
@@ -638,24 +662,8 @@ def _encode(
         if value not in contexts:
             contexts[value] = len(contexts)
         return {"context": contexts[value]}
-    if isinstance(value, timedelta):
-        return {
-            "scalar": "timedelta",
-            "value": str((value.days * 86400 + value.seconds) * 1000000 + value.microseconds),
-        }
-    if isinstance(value, (pa.Date32Scalar, pa.TimestampScalar, pa.DurationScalar)):
-        dtype = value.type
-        if isinstance(dtype, pa.TimestampType):
-            return {"scalar": "arrow_timestamp", "value": [dtype.unit, dtype.tz, value.value]}
-        if isinstance(dtype, pa.DurationType):
-            return {"scalar": "arrow_duration", "value": [dtype.unit, value.value]}
-        return {"scalar": "arrow_date", "value": value.value}
     if value is None or type(value) in (str, int, float, bool):
         return value
-    if isinstance(value, Decimal):
-        return {"scalar": "Decimal", "value": str(value)}
-    if isinstance(value, (date, datetime)):
-        return {"scalar": type(value).__name__, "value": value.isoformat()}
     if type(value) is tuple:
         return [_encode(item, contexts) for item in value]
     if is_dataclass(value) and not isinstance(value, type) and type(value) in _RECORDS:
@@ -665,25 +673,9 @@ def _encode(
                 name: _encode(getattr(value, name), contexts) for name in _wire_fields(type(value))
             },
         }
+    if (scalar := encode_wire_scalar(value)) is not None:
+        return scalar
     raise invalid("unsupported terminal output value")
-
-
-def _matches(value: object, annotation: object) -> bool:
-    origin = get_origin(annotation)
-    args = get_args(annotation)
-    if origin in (Union, UnionType):
-        return any(_matches(value, arg) for arg in args)
-    if origin is Literal:
-        return any(type(value) is type(arg) and value == arg for arg in args)
-    if origin is tuple:
-        if type(value) is not tuple:
-            return False
-        if len(args) == 2 and args[1] is Ellipsis:
-            return all(_matches(item, args[0]) for item in value)
-        return len(value) == len(args) and all(
-            _matches(item, arg) for item, arg in zip(value, args, strict=True)
-        )
-    return isinstance(annotation, type) and type(value) is annotation
 
 
 U = TypeVar("U")
@@ -722,7 +714,7 @@ def _decode(value: object, contexts: tuple[FrameValueContext, ...] = ()) -> obje
     body = _obj(obj["fields"], " ".join(_wire_fields(record)))
     hints = _record_hints(record)
     decoded = {name: _decode(item, contexts) for name, item in body.items()}
-    if any(not _matches(item, hints[name]) for name, item in decoded.items()):
+    if any(not matches_wire_type(item, hints[name]) for name, item in decoded.items()):
         raise invalid("terminal record field differs from its exact type")
     return _construct(record, decoded)
 
@@ -743,10 +735,10 @@ def decode(text: str, expected: type[T]) -> T:
     try:
         raw_envelope = parse_json(text)
         if isinstance(raw_envelope, dict) and raw_envelope.get("format") != FORMAT:
-            raise invalid("expected Frame output v17; obsolete output format received")
+            raise invalid("expected Frame output v18; obsolete output format received")
         envelope = _obj(raw_envelope, "format contexts value")
         if envelope["format"] != FORMAT:
-            raise invalid("expected Frame output v17; obsolete output format received")
+            raise invalid("expected Frame output v18; obsolete output format received")
         contexts: list[FrameValueContext] = []
         for item in _array(envelope["contexts"]):
             context = _decode(item)
@@ -789,7 +781,7 @@ def decode_method_record(text: str, expected: type[MethodRecord]) -> MethodRecor
     try:
         envelope = _obj(parse_json(text), "format value")
         if envelope["format"] != FORMAT:
-            raise invalid("expected Frame output v17 method record")
+            raise invalid("expected Frame output v18 method record")
         value = _decode(envelope["value"])
         if type(value) is not expected:
             raise invalid("method payload has the wrong record root")

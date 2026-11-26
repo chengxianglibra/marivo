@@ -1,4 +1,4 @@
-"""Process-local source recipes survive completion without fixed-data history."""
+"""Source recipes survive completion and exact reopen without producer history."""
 
 import gc
 import weakref
@@ -9,7 +9,7 @@ from marivo.analysis.dsl.frame import AnalysisFrame
 from tests.shared_fixtures import DslCaseFactory, catalog_value
 
 
-def test_completed_selection_retains_only_source_recipes_and_reopen_has_none(
+def test_completed_selection_retains_its_source_recipe_across_reopen(
     analysis_dsl_case_factory: DslCaseFactory,
 ) -> None:
     case = analysis_dsl_case_factory("j1")
@@ -28,8 +28,9 @@ def test_completed_selection_retains_only_source_recipes_and_reopen_has_none(
     assert saved._derivation is completed._derivation
     reopened = case.session.persisted_frame(saved.artifact_id)
     assert reopened._input_id == saved._input_id
-    assert reopened._derivation is None
-    assert reopened.compute()._derivation is None
+    channel = catalog_value(case.session.catalog, "sales.order.channel", kind="dimension")
+    report = reopened.compute().attribute(by=(channel,)).to_pandas().set_index("channel")
+    assert report["contribution.renamed"].to_dict() == {"mobile": 249, "web": 927}
 
 
 def test_compare_tracks_every_alias_and_rejects_column_arithmetic_promotion(

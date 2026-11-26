@@ -557,7 +557,7 @@ def test_current_names_are_independent_of_old_store(tmp_path: Path) -> None:
         record = SessionStore.open_existing(tmp_path).session_by_name(name)
         assert record is not None
         assert record.session_ref == runtime.session_ref
-    assert (old.parent.parent / "v29").exists()
+    assert (old.parent.parent / "v30").exists()
 
 
 def test_private_cold_roundtrip_does_not_need_producer_or_catalog(
@@ -939,7 +939,7 @@ def test_preview_bounds_batch_decoding_and_skips_unused_parts(
         artifact.to_pandas()
     assert artifact.source_reads == ()
     # Unused attachments are no longer legal: exact attachment closure is tested
-    # by Store28 protocol/frozen-coordinate tests, rather than retaining a bypass.
+    # by Store 30 protocol/frozen-coordinate tests, rather than retaining a bypass.
 
 
 def test_wide_artifact_shows_all_columns(
@@ -1201,7 +1201,7 @@ def test_method_payload_is_owned_by_same_commit_and_zero_rows_are_checked(
     value = committed(saved)
     assert isinstance(saved._backing, StoredFrameBacking)
     assert value.method_facts == saved._backing.method_facts
-    assert value.semantics_version == "frame.v17"
+    assert value.semantics_version == "frame.v18"
     descriptor = value.method_facts[0]
     assert descriptor.parent_count == (0 if empty else 1)
     assert descriptor.coordinate_count == descriptor.coordinate_row_count == 0

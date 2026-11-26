@@ -49,7 +49,13 @@ from marivo.analysis.materialization.storage import (
 from marivo.analysis.materialization.store import SessionStore
 from marivo.analysis.materialization.terminal_storage import POLICY, arrow_schema, physical_schema
 from marivo.analysis.methods.frame_method_facts import validate_method_facts
-from marivo.analysis.model.artifact_data import ArtifactManifest, ParquetHandle
+from marivo.analysis.model.artifact_data import (
+    ATTRIBUTION_RECIPE_SCHEMA,
+    ArtifactData,
+    ArtifactManifest,
+    ParquetHandle,
+    SavedAttributionKey,
+)
 from marivo.analysis.model.data_schema import (
     CalendarComparisonBinding,
     CalendarDataAxis,
@@ -383,6 +389,8 @@ class FrameReader:
             value.data != backing.data
             or value.metadata != backing.metadata
             or value.method_facts != backing.method_facts
+            or value.description != backing.description
+            or value.attribution != backing.attribution
         ):
             raise invalid("stored Frame descriptor differs from its exact commit")
         return value
@@ -390,7 +398,7 @@ class FrameReader:
     def complete(self, backing: StoredFrameBacking) -> CompletedFrameResult:
         value = self.manifest(backing)
         metadata = terminal_store.complete_metadata(value)
-        return CompletedFrameResult(self._data(value), metadata, self._method_facts(value))
+        return CompletedFrameResult(self._data(value.data), metadata, self._method_facts(value))
 
     def method_facts(self, backing: StoredFrameBacking) -> tuple[FrameMethodFacts, ...]:
         return self._method_facts(self.manifest(backing))
@@ -408,21 +416,32 @@ class FrameReader:
             return tuple(result)
 
     def data(self, backing: StoredFrameBacking) -> CompletedFrameData:
-        return self._data(self.manifest(backing))
+        return self._data(self.manifest(backing).data)
 
-    def _data(self, value: ArtifactManifest) -> CompletedFrameData:
+    def attribution_keys(self, key: SavedAttributionKey) -> CompletedFrameData:
+        return self._data(key.data)
+
+    def attribution_recipes(self, handle: ParquetHandle) -> tuple[str, ...]:
+        with _frame_read_boundary():
+            reader = OutputRead(self.store.project_root)
+            rows = reader.read(ReadLayout(ATTRIBUTION_RECIPE_SCHEMA, handle), ExportRead())
+            if rows["source"].tolist() != list(range(len(rows))):
+                raise invalid("attribution recipes differ from their saved observation order")
+            return tuple(rows["recipe"].tolist())
+
+    def _data(self, data: ArtifactData) -> CompletedFrameData:
         reader = OutputRead(self.store.project_root)
         with _frame_read_boundary():
-            rows = reader.read(ReadLayout(value.data.schema, value.data.rows), ExportRead())
+            rows = reader.read(ReadLayout(data.schema, data.rows), ExportRead())
             parts = tuple(
                 OutputAttachment(
                     part.name,
                     part.schema,
                     reader.read(ReadLayout(part.schema, part.rows), ExportRead()),
                 )
-                for part in value.data.attachments
+                for part in data.attachments
             )
-            schema = value.data.schema
+            schema = data.schema
             return CompletedFrameData(
                 schema,
                 rows,

@@ -9,7 +9,7 @@ description: 按 observe、compare、attribute、correlate、align、reduce 了�
 
 已有闭合 Metric 能回答问题时直接复用。业务含义与聚合权限已确定，只缺本次算式、条件、内部样本或窗口时，从 `analysis.inputs` 或 Metric 参数进入 `semantic.expressions`。本次计算可选择不发布同名 Metric；缺少可复用含义时再编写定义。来源条件使用语义表达式角色；结果筛选使用属于确切 Frame 的布尔 Column。
 
-来源构造保持延迟，pending Frame 求值可能执行已捕获的依赖。固定数据不会重建来源声明；同进程 Frame 可以为 attribute 保留声明，独立重开则无法恢复。继续使用 persist 返回的 Frame；通过 `analysis.execution` 和 `analysis.results` 了解求值及读取，通过 `analysis.sessions` 恢复上下文。
+来源构造保持延迟，pending Frame 求值可能执行已捕获的依赖。固定数据运算使用已捕获的值。保存的 Frame 可以保留观察，在会话固定的语义版本下显式执行 attribute。继续使用保存的 Frame，通过 `analysis.execution` 和 `analysis.results` 了解求值及读取，通过 `analysis.sessions` 恢复上下文。
 
 来源物理元数据可能将身份列标记为 nullable。分析仍以 Entity 的 `primary_key` 作为身份约定，
 但不提供对全量来源数据的非空、唯一性保证。使用显式[来源数据检查](/zh-cn/docs/latest/modeling/semantic-layer/#加载与检查)，
@@ -336,8 +336,7 @@ Attribute 信任已声明的身份、关系基数和版本粒度。它会检查 
 覆盖和重叠、distinct 值是否同时出现在多个组、数值有效性、完整时间对应，以及请求目标的闭合情况。
 `method_facts` 保留捕获的有限 Float64 值和方法说明，不会重新计算原算术。Float64 目标
 按下文闭合规则验收；相对目标以新读父级基准的绝对值为分母。应在观测之前定义完整
-Metric 公式；普通 Frame Column 运算没有来源归因方法。重新打开保存的 Frame 会保留
-值和方法事实，但不保留再次请求 Attribute 所需的来源声明。
+Metric 公式；普通 Frame Column 运算没有来源归因方法。重开保存的 Frame 会保留值和方法事实。对受支持的输出显式调用 Attribute 会绑定保存的观察，并为选中的父键重新读取来源。
 Help：`analysis.analysis_frame.attribute`。
 
 来源数值除法在相除前将两个操作数转换为 Float64，确保 Trino 等后端保留整数比率的小数部分；分母为零仍返回 NULL。
@@ -522,7 +521,7 @@ nonlinear_investigation = fine_current.compare(
 
 新的分组观察会重新读取来源。贡献计算要求受支持且保留来源定义的目标，并保留方法说明。本地 DuckDB 物理表示例的父变化是 -200，各地区贡献 -100，占比 0.5。
 
-通过 `method_facts` 读取完整原始说明。筛选报告不会重算原分母。重开保存数据会保留说明，但不会恢复可再次请求贡献的来源声明。
+通过 `method_facts` 读取完整原始说明。筛选报告保留原分母。若需再次归因，请使用保存的父 Frame 中受支持的输出。
 
 单独的收入平方分组比较仍用于调查：各地区差异不能直接相加重建整体非线性变化。解释整体变化的贡献时，应使用上面的 Shapley 报告。参阅[后端与方法限制](/zh-cn/docs/latest/reference/backends-and-limits/)。
 

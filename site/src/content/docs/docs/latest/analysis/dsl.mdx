@@ -9,7 +9,7 @@ For an existing task, `marivo.help("analysis")` selects the missing information.
 
 Use existing closed Metrics directly when they answer the question. Follow `semantic.expressions` from `analysis.inputs` or a Metric parameter when established meaning and aggregation authority support a question-scoped equation, condition, internal sample or window. Publishing a same-name Metric is optional. Author reusable meaning when missing. Source predicates use semantic expression roles; result filtering uses a boolean Column from the exact Frame.
 
-Source construction is lazy; evaluating a pending Frame can run captured dependencies. Fixed data does not reconstruct source declarations. Same-process Frames can retain declarations for attribute; independent reopen cannot. Continue from the Frame that persist returns; `analysis.execution` and `analysis.results` explain evaluation and inspection, while `analysis.sessions` owns recovery.
+Source construction is lazy; evaluating a pending Frame can run captured dependencies. Fixed-data operations use captured values. A saved Frame can retain observations for explicit attribute under the Session's pinned semantic version. Continue from the saved Frame; `analysis.execution` and `analysis.results` explain evaluation and inspection, while `analysis.sessions` owns recovery.
 
 Source metadata may mark identity columns nullable. Analysis treats an Entity's
 `primary_key` as its identity contract, but does not validate every source row for
@@ -362,9 +362,9 @@ closure of requested final targets. `method_facts` preserve captured finite Floa
 method explanation without recalculating the arithmetic. The closure rules below
 apply to requested targets; relative targets use the absolute fresh parent baseline.
 Define the complete Metric formula before observing it; general Frame
-Column arithmetic has no attribution method. Reopening a saved Frame retains
-values and method facts, but not the source declaration needed for another
-attribute request.
+Column arithmetic has no attribution method. Reopening a saved Frame retains values and method facts. Explicit attribute
+on a supported output binds its saved observation and reads fresh source data
+for the selected parent keys.
 Help: `analysis.analysis_frame.attribute`.
 
 Numeric source division converts both operands to Float64 before dividing, preserving fractional integer ratios on backends such as Trino. Zero denominators remain NULL.
@@ -549,7 +549,7 @@ nonlinear_investigation = fine_current.compare(
 
 A new grouped observation reads source facts again. Contribution uses a supported source-backed target and retains a method explanation. In this DuckDB physical-table example the parent change is -200, and each region contributes -100 with share 0.5.
 
-Inspect `method_facts` for the complete original explanation. Filtering the report does not recalculate its original denominator. Reopening saved data preserves explanations but does not restore a source declaration for another contribution request.
+Inspect `method_facts` for the complete original explanation. Filtering the report preserves its original denominator. To request another contribution, use a supported output of the saved parent Frame.
 
 The separate grouped squared-revenue comparison remains an investigation: its regional differences do not add up to the overall nonlinear change. Use the Shapley report above for contributions to that overall change. Check [backend and method limits](/docs/latest/reference/backends-and-limits/).
 

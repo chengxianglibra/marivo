@@ -63,4 +63,4 @@ def test_new_generation_preserves_old_store_bytes(
     with pytest.warns(UserWarning):
         session = mv.session.get_or_create("new")
     assert mv.session.resume(session.id).id == session.id
-    assert (old.parent.parent / "v29").exists()
+    assert (old.parent.parent / "v30").exists()

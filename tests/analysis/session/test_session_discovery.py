@@ -100,7 +100,7 @@ def test_session_creation_and_history_preserve_foreign_entries(
     assert next_page.next_cursor is None
     assert mv.session.resume(first.id).id == first.id
     assert mv.session.resume(second.id).id == second.id
-    assert first._runtime.store.layout.generation == 29
+    assert first._runtime.store.layout.generation == 30
 
 
 def test_old_generation_notices_follow_numeric_paths_without_database_reads(
@@ -223,7 +223,7 @@ def test_session_discovery_rejects_invalid_current_store_without_mutation(
         path.write_bytes(b"invalid-sqlite")
     elif state == "incomplete_schema":
         with sqlite3.connect(path) as connection:
-            connection.execute("PRAGMA user_version=29")
+            connection.execute("PRAGMA user_version=30")
     else:
         SessionStore(tmp_path)
         with sqlite3.connect(path) as connection:
@@ -238,7 +238,7 @@ def test_session_discovery_rejects_invalid_current_store_without_mutation(
         with pytest.raises(IntegrityError) as caught:
             read()
         if state == "incomplete_schema":
-            assert caught.value.received == "incomplete v29 schema"
+            assert caught.value.received == "incomplete v30 schema"
         assert _project_state(tmp_path) == before
 
 
@@ -260,7 +260,7 @@ def test_session_discovery_reports_store_access_failure(
         for read in (mv.session.recent,):
             with pytest.raises(IntegrityError) as caught:
                 read()
-            assert caught.value.received == "selected Store 29 is unavailable"
+            assert caught.value.received == "selected Store 30 is unavailable"
     assert _project_state(tmp_path) == before
 
 

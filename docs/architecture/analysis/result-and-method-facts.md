@@ -151,14 +151,12 @@ payload digests remain checked. Division uses closed one-endpoint and two-endpoi
 fact variants within the existing Store format.
 Output diagnostics retain original fine values, presence and applicable components
 and valid counts. Physical columns retain numeric carriers, units and precision. where/top/select/reduce retain the original explanation without
-changing its denominator or certifying derived arithmetic. Process-local source
-declarations are a separate instance capability and never enter these saved facts;
-independent reopen cannot acquire source execution authority from them. Facts explain the
-original total, rather than the current filtered or reduced values. They carry
-no Metric or source authority and expose no general lineage query.
+changing its denominator or certifying derived arithmetic. Facts explain the
+original total. Explicit attribution on an eligible persisted parent binds
+the separately saved observation under its Session's pinned semantic version.
 
-Memory roots retain complete result metadata and method records. Store 29 uses
-marivo.frame_output/v17 and frame.v17. One manifest contains
+Memory roots retain complete result metadata and method records. Store 30 uses
+marivo.frame_output/v18 and frame.v18. One manifest contains
 structure, interpretation, lineage, result/evaluation/input/operation facts,
 source_reads and owned-payload descriptors. Publication atomically commits that
 manifest and success; unknown acknowledgement is reconciled by exact complete
@@ -201,8 +199,8 @@ owns their saved payloads and receipts.
 
 `AnalysisFrame.fix` transports existing row presence and comparison explanations with the
 selected cells. Its evaluation records a `fix` operation without creating source
-method facts. Fixed source coordinates remain process-local declarations for an
-explicit later attribute request; they are not executable persisted provenance.
+method facts. A supported saved attribution binding retains the fixed source
+coordinates for a later explicit attribute request.
 
 
 ### Independent native Shapley reads
