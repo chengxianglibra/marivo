@@ -13,7 +13,7 @@ from marivo.analysis.model.disclosure import (
 )
 from marivo.analysis.model.disclosure import ParameterInput as P
 from marivo.analysis.model.result_reference import DataFrameReference, FrameReference
-from marivo.analysis.results import persist_dataframe, read_dataframe
+from marivo.analysis.results import find_dataframe_reference, persist_dataframe, read_dataframe
 
 
 def _datasource_requirements() -> Descriptor:
@@ -43,6 +43,33 @@ def _datasource_requirements() -> Descriptor:
     )
 
 
+def _find_dataframe_reference() -> Descriptor:
+    return operation(
+        "find_dataframe_reference",
+        "mv.find_dataframe_reference",
+        find_dataframe_reference,
+        summary="Find one committed DataFrame reference by request key in its project.",
+        parameters=(
+            P("request_key", "Nonempty UTF-8 string originally passed to persist_dataframe."),
+            P("project_root", "Existing project directory; omission discovers the project."),
+        ),
+        output="DataFrameReference | None",
+        constraints=(
+            "None means no commit for the key. Storage or integrity errors raise AnalysisError.",
+        ),
+        effects="Read request and snapshot metadata without loading rows or creating state.",
+        failures=("AnalysisError: check the project location, saved files and read permissions.",),
+        example=ExampleInput(
+            "import marivo.analysis as mv\nresult = mv.find_dataframe_reference('task-42:summary')",
+            (),
+            "result",
+            "DataFrameReference | None",
+        ),
+        discovery_group="results",
+        related=("persist_dataframe", "read_dataframe"),
+    )
+
+
 def provider() -> DisclosureProvider:
     descriptors: list[Descriptor] = [
         _datasource_requirements(),
@@ -54,10 +81,15 @@ def provider() -> DisclosureProvider:
             parameters=(
                 P("frame", "Table with default unnamed RangeIndex and supported scalar columns."),
                 P("project_root", "Exact existing destination; omission discovers the project."),
+                P(
+                    "request_key",
+                    "Optional nonempty UTF-8 key for one immutable request in this project.",
+                    ("find_dataframe_reference",),
+                ),
             ),
             output="DataFrameReference",
             constraints=(
-                "No implicit source reads, semantic metadata, attrs or HTTP server. Each call publishes a new version.",
+                "Without a key, each call saves a new version. With a key, the first commit wins and other attempts return its reference.",
                 "The reference captures the resolved absolute project_root and exact result_id for subsequent local reads.",
             ),
             effects="Write one complete Parquet snapshot under the project .marivo directory.",
@@ -69,8 +101,9 @@ def provider() -> DisclosureProvider:
                 "DataFrameReference",
             ),
             discovery_group="execution",
-            related=("read_dataframe",),
+            related=("read_dataframe", "find_dataframe_reference"),
         ),
+        _find_dataframe_reference(),
         operation(
             "read_dataframe",
             "mv.read_dataframe",
@@ -138,6 +171,9 @@ def provider() -> DisclosureProvider:
         tuple(descriptors) + _reference_descriptors(),
         (
             ExportInput("required_datasources", required_datasources, "required_datasources"),
+            ExportInput(
+                "find_dataframe_reference", find_dataframe_reference, "find_dataframe_reference"
+            ),
             ExportInput("persist_dataframe", persist_dataframe, "persist_dataframe"),
             ExportInput("read_dataframe", read_dataframe, "read_dataframe"),
             ExportInput("DataFrameResult", DataFrameResult, "dataframe_result"),
@@ -149,9 +185,21 @@ def provider() -> DisclosureProvider:
 
 def _reference_descriptors() -> tuple[Descriptor, ...]:
     descriptors: list[Descriptor] = []
-    for owner, target, producer, wire_type in (
-        (FrameReference, "frame_reference", "analysis_frame.ref", "FrameReferenceWire"),
-        (DataFrameReference, "dataframe_reference", "persist_dataframe", "DataFrameReferenceWire"),
+    for owner, target, producer, finder, wire_type in (
+        (
+            FrameReference,
+            "frame_reference",
+            "analysis_frame.ref",
+            "session.find_frame_reference",
+            "FrameReferenceWire",
+        ),
+        (
+            DataFrameReference,
+            "dataframe_reference",
+            "persist_dataframe",
+            "find_dataframe_reference",
+            "DataFrameReferenceWire",
+        ),
     ):
         descriptors.append(
             value_type(
@@ -160,8 +208,8 @@ def _reference_descriptors() -> tuple[Descriptor, ...]:
                 summary="Immutable local table locator with captured absolute project_root and exact result_id."
                 if owner is DataFrameReference
                 else "Immutable project-bound fixed result reference.",
-                acquisition=f"Use {producer}; direct construction and extension are unsupported.",
-                producers=(producer,),
+                acquisition=f"Use {producer} or look up the original request with {finder}.",
+                producers=(producer, finder),
                 consumers=(target + ".to_dict", "results.service.http")
                 + (("read_dataframe",) if owner is DataFrameReference else ()),
                 constraints=(

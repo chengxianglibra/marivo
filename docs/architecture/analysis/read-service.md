@@ -19,7 +19,7 @@ Only stored Frames have a `ref`; reading it never computes or saves a result.
 The reference contains `schema: "marivo.frame_ref/v2"`, `store_id`, `session_id`
 and `artifact_id`, all captured from the saved Frame. Pending or memory Frames
 require explicit `persist()`. An already computed Frame is saved without rereading
-sources; an already stored Frame retains its existing commit.
+sources. A stored Frame passed to `persist()` without a key retains its existing commit.
 
 Plain tables have an independent public entry point:
 
@@ -39,10 +39,12 @@ The DataFrame reference contains `schema: "marivo.dataframe_ref/v2"`, the resolv
 absolute `project_root` and `result_id`. Together the location and identity locate
 one fixed local snapshot. The explicit save root is the exact existing directory;
 omission uses normal project discovery. Saving needs no Session, Analysis Store, Catalog,
-source connection, running HTTP service or optional API dependencies. Every call
-creates a new fixed identity. Later edits to the original table do not affect it.
+source connection, running HTTP service or optional API dependencies. Each call
+without a request key creates a new fixed identity. The snapshot preserves its saved values.
 Neither reference includes URLs, credentials, a report identity or producer code.
 Keep the service connection separately in the consuming application.
+Use the [keyed publication contract](session-state-and-runtime.md#independent-report-access)
+to recover the original reference after a caller loses the publication response.
 
 Tables require an unnamed default RangeIndex, unique nonempty string column
 names and supported scalar columns: null, boolean, string, integer, float32/64,

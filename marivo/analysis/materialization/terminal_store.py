@@ -97,6 +97,39 @@ def manifest(store: SessionStore, conn: sqlite3.Connection, ref: str) -> Artifac
     return value
 
 
+def requested_manifest(
+    store: SessionStore, session: str, request_digest: str | None
+) -> ArtifactManifest | None:
+    """Resolve a committed key through the existing unique Session invocation index."""
+    if request_digest is None:
+        return None
+    invocation = "request_" + request_digest
+    try:
+        with store.read_transaction() as conn:
+            row = _one(
+                conn,
+                "SELECT artifact_ref FROM dataset_artifacts WHERE session_ref=? AND invocation_id=?",
+                (session, invocation),
+            )
+            if row is None:
+                if (
+                    _one(
+                        conn,
+                        "SELECT 1 FROM analysis_action_runs WHERE session_ref=? AND invocation_id=? LIMIT 1",
+                        (session, invocation),
+                    )
+                    is not None
+                ):
+                    raise invalid("request key has a producer without its committed Artifact")
+                return None
+            value = manifest(store, conn, _text(row, "artifact_ref"))
+            if value is None or value.session_id != session:
+                raise invalid("request key and committed Session Artifact differ")
+            return value
+    except (sqlite3.Error, OSError):
+        raise invalid("committed request metadata is unavailable") from None
+
+
 def describe(value: FrameResultMetadata) -> StoredFrameMetadata:
     if value.lineage is None:
         raise invalid("missing saved column lineage")
@@ -124,6 +157,8 @@ def publish(
     metadata: FrameResultMetadata,
     resources: tuple[ResourceRecord, ...],
     event: Callable[[str], None],
+    *,
+    request_digest: str | None = None,
 ) -> ArtifactManifest:
     if describe(metadata) != value.metadata:
         raise invalid("publication metadata differs from its captured descriptor")
@@ -140,10 +175,19 @@ def publish(
             or value.store_id != store.store_id
         ):
             raise invalid("terminal publication differs from its incomplete Run")
+        invocation_id = producer.invocation_id
+        if request_digest is not None:
+            # Incomplete/failed attempts keep their own Run identities. Only
+            # the successful transaction binds the caller's key to an Artifact.
+            invocation_id = "request_" + request_digest
+            conn.execute(
+                "UPDATE analysis_action_runs SET invocation_id=? WHERE run_ref=?",
+                (invocation_id, value.run_id),
+            )
         now = _now()
         conn.execute(
             "INSERT INTO dataset_artifacts VALUES(?,?,?,?,?)",
-            (value.artifact_id, value.session_id, producer.invocation_id, payload, now),
+            (value.artifact_id, value.session_id, invocation_id, payload, now),
         )
         event("insert_artifact")
         conn.execute(

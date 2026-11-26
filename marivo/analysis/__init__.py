@@ -40,6 +40,7 @@ if TYPE_CHECKING:
     from marivo.analysis.model.time_facts import (
         FrameReportWindowEndpoint as FrameReportWindowEndpoint,
     )
+    from marivo.analysis.results import find_dataframe_reference as find_dataframe_reference
     from marivo.analysis.results import persist_dataframe as persist_dataframe
     from marivo.analysis.results import read_dataframe as read_dataframe
 

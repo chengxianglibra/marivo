@@ -12,8 +12,16 @@ from pathlib import Path
 
 import pytest
 
+from marivo.analysis.materialization import writer_guard
 from marivo.analysis.materialization.writer_guard import session_writer_guard
 from marivo.analysis.model.execution_errors import SessionBusyError
+
+
+def test_completed_publications_release_process_lock_entries(tmp_path: Path) -> None:
+    for number in range(4):
+        with session_writer_guard(tmp_path / f"output-{number}.lock", wait=True):
+            pass
+    assert not any(Path(path).parent == tmp_path for _, path in writer_guard._LOCKS)
 
 
 @pytest.mark.slow

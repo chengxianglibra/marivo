@@ -73,14 +73,31 @@ print(saved.description)
 
 `description` 可选，默认 `None`；文本原样保存，与结果在同一事务中提交。
 未提供描述会明确显示。描述是调用者的声明，不是业务含义已经验证的证明。
-已保存 Frame 重复 `persist()` 会保留不可变的原描述；传入不同的非 `None`
-描述会报错。新提交需要重新显式指定描述。
+已保存 Frame 无键重复 `persist()` 会保留不可变的原描述；传入不同的非 `None`
+描述会报错。每次新提交都可单独指定描述。
 
 目录只读取当前代际的 Session 元数据，不读取结果文件、模型或源数据。
-提交结果未知时，先恢复 Session 再检查目录。`page.has_more` 为真时，使用
+无键提交结果未知时，先恢复 Session 再检查目录。`page.has_more` 为真时，使用
 `session.persisted_frames(limit=20, cursor=page.next_cursor)` 续页，并保持相同
 `limit`；范围为 1–100。多次分页不冻结并发历史，发现新提交时从首页开始。
 旧代际保持独立，需要兼容环境读取。
+
+## 用请求键恢复 Frame
+
+派发前为每个不可变输出请求保留非空字符串键和 Session ID，保存时调用
+`frame.persist(request_key=request_key)`。在所属 Store 和 Session 内，首个提交成功的
+Frame 对应该键。新的提交使用新键。以已保存 Frame 为输入时，新键也会发布一份固定结果。
+
+```python
+reference = mv.session.find_frame_reference(session_id, request_key)
+if reference is not None:
+    session = mv.session.resume(reference.session_id)
+    saved = session.persisted_frame(reference.artifact_id)
+```
+
+查回只读提交元数据，不获取写锁、不恢复 Session，也不访问来源。`None` 表示选定 Session
+中该键没有提交。存储和 Session 错误会明确报出。pandas 表使用
+[`mv.find_dataframe_reference`](/zh-cn/docs/latest/reference/read-service/#在-python-中读取表格)。
 
 ## 理解证据及其适用范围
 

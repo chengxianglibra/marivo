@@ -154,6 +154,7 @@ ANALYSIS_PUBLIC = (
     "all_history",
     "baseline",
     "coordinates",
+    "find_dataframe_reference",
     "grain",
     "identity",
     "in_population",

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from pathlib import Path
+from sqlite3 import Error as SQLiteError
 
 from marivo._kernel.config import PROJECT_MANIFEST, load_project_config
 from marivo._kernel.project import resolve_project_root
@@ -19,8 +20,15 @@ from marivo.analysis.materialization.layout import MaterializationLayout
 from marivo.analysis.materialization.prior_generations import warn_prior_generations
 from marivo.analysis.materialization.reconciliation import reconcile_session
 from marivo.analysis.materialization.store import SessionStore
+from marivo.analysis.materialization.terminal_store import requested_manifest
 from marivo.analysis.materialization.writer_guard import session_writer_guard
 from marivo.analysis.model.errors import DatasetConstructionError
+from marivo.analysis.model.execution_errors import IntegrityError
+from marivo.analysis.model.result_reference import (
+    FrameReference,
+    make_frame_reference,
+    request_key_digest,
+)
 from marivo.analysis.session import _lazy_history
 from marivo.analysis.session._lazy_read_model import SessionSummary, SessionSummaryPage
 from marivo.analysis.session._lazy_runtime_reads import page_after
@@ -29,7 +37,7 @@ from marivo.analysis.timezone import resolve_timezone
 from marivo.introspection.live.model import LiveHelpTarget
 from marivo.telemetry import traced
 
-__all__ = ["get_or_create", "inspect", "recent", "resume"]
+__all__ = ["find_frame_reference", "get_or_create", "inspect", "recent", "resume"]
 
 
 def _invalid(expected: str, received: str) -> DatasetConstructionError:
@@ -240,3 +248,44 @@ def inspect(session_id: str) -> SessionSummary:
             MaterializationLayout(root), session_id, location="session.inspect"
         )
     return _lazy_history.inspect(store, session_id)
+
+
+def find_frame_reference(session_id: str, request_key: str) -> FrameReference | None:
+    """Find the committed Frame reference for one request in an existing Session.
+
+    Args:
+        session_id: Exact existing Session ID in the selected project Store.
+        request_key: Nonempty UTF-8 string supplied to frame.persist.
+
+    Returns:
+        The fixed FrameReference, or None when this key has no commit in the Session.
+
+    Example: ``reference = mv.session.find_frame_reference(session_id, request_key)``.
+
+    Constraints: Uses read-only SQLite metadata transactions without a writer guard
+    or recovery. SQLite may open WAL coordination files. A missing Session or Store
+    raises SessionNotFoundError; storage failures raise AnalysisError.
+    """
+    target = "session.find_frame_reference"
+    if not nonblank_text(session_id):
+        raise _invalid("an exact existing Session ID", "empty or invalid identity")
+    digest = request_key_digest(request_key, target=target)
+    root = resolve_project_root()
+    try:
+        store = SessionStore.find_existing(root)
+        if store is None or store.session(session_id) is None:
+            raise _lazy_history.not_found(MaterializationLayout(root), session_id, location=target)
+    except (OSError, SQLiteError):
+        raise IntegrityError(
+            expected="read access to the existing Session Store",
+            received="Session metadata is unavailable",
+            repair="Restore access to the exact Store before looking up the same request again.",
+            stage="request_lookup",
+            help_target=target,
+        ) from None
+    value = requested_manifest(store, session_id, digest)
+    return (
+        None
+        if value is None
+        else make_frame_reference(store.store_id, session_id, value.artifact_id)
+    )

@@ -102,6 +102,11 @@ _TIME_OPERATIONS = (
                 "description",
                 "Optional caller-supplied purpose string, saved unchanged; None stores no description on a new commit and retains it on an existing commit.",
             ),
+            P(
+                "request_key",
+                "Optional nonempty UTF-8 string bound to one immutable output request in this Store and Session.",
+                ("session.find_frame_reference",),
+            ),
         ),
         "AnalysisFrame",
         "Commit evaluated data and return its stored Frame without recomputing a completed memory input.",
@@ -109,8 +114,8 @@ _TIME_OPERATIONS = (
         ("frame",),
         "execution",
         (
-            "Pending inputs evaluate before publication admission; completed memory inputs are saved without reevaluation. A stored root checks commit metadata and returns itself. Only an explicit persist call saves a Frame.",
-            "Retain session_id and artifact_id for reopening. Lost IDs can be discovered through session.persisted_frames(). Unknown publication outcomes require Session recovery first. Descriptions help select candidates; they do not certify meaning. Stored descriptions are immutable; a different non-None value rejects.",
+            "Pending inputs evaluate before publication admission. A committed key returns the original Frame without evaluation; concurrent attempts for one key commit once. A new key explicitly publishes a new result, including from a stored input.",
+            "Without a key, a stored root validates and returns itself; a different non-None description rejects. Retain exact IDs or recover them with mv.session.find_frame_reference(session_id, request_key). Use session.persisted_frames() to discover other commits.",
         ),
     ),
     (

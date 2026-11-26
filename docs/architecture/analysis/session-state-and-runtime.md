@@ -33,8 +33,8 @@ Expression persist is compute followed by publish-existing. Evaluation fails
 before Run admission, returns no partial result, and cleans its own resources.
 A publishing Run identifies the completed result ID, not a source graph. Result
 evaluation may precede admission; commit time belongs to the publishing Run.
-Memory persist never rereads sources. Stored persist checks commit metadata and
-returns itself without another Run. Reusing a pending source expression can
+Memory persist never rereads sources. Unkeyed stored persist checks commit metadata
+and returns the original Frame. Reusing a pending source expression can
 read changed data; use the returned fixed root when exact prior values matter.
 Pending to_pandas evaluates through compute once per call and then exports an
 isolated DataFrame. It creates no Run, Artifact, result files or hidden cache and
@@ -285,15 +285,32 @@ No partial successful Frame commit is visible.
 Memory results and prior commits remain usable after publication failure.
 
 Retain the existing Store writer guard, resource journal and success transaction.
-Failures clean only their Run's resources. Unknown commit acknowledgement is
-reconciled against that same transaction and identity; never reevaluate to settle
-it. Stored persist is idempotent only for that stored commit; publishing a memory
-root again may create a new commit without new evaluation. Retain the returned
-Session and Artifact IDs for exact reopening. If an Artifact ID is lost, recover
-the Session and inspect `session.persisted_frames()` before selecting an exact
-commit. There is no public Run history or implicit latest result.
-Unknown outcomes must first pass Session recovery; resubmission never bypasses
-active writers, unresolved ownership or integrity checks.
+Failures clean only their Run's resources. Reconciliation settles an unknown
+commit through its original transaction and identity. Without a request key,
+stored persist returns the original commit, and a repeated memory publication
+can create a new commit from captured values. Retain the returned Session and
+Artifact IDs for exact reopening. If an unkeyed Artifact ID is lost, recover
+the Session and inspect `session.persisted_frames()` before selecting the exact
+commit. New writes go through the Session writer guard and reconciliation.
+
+For recoverable publication, bind a nonempty UTF-8 `request_key` to one immutable
+output request. `frame.persist(request_key=key)` returns the first committed
+`AnalysisFrame` for that key in its exact Store and Session, including its values,
+metadata and description. The key is case-sensitive. A fresh key explicitly
+publishes a new commit, including from a stored Frame. Competing keyed writes
+can evaluate before publication. They wait for the writer and resolve the key
+again before admitting a Run. A retry of an already committed key uses metadata
+only. The Store 30 success transaction binds the key digest through its existing
+unique Session invocation index. Existing v30 Stores and v18 results remain readable.
+
+`mv.session.find_frame_reference(session_id, request_key)` selects the current
+project Store and reads the exact Session's commit metadata. It takes no writer
+guard and performs no Session recovery. SQLite may open its WAL coordination
+files. Lookup returns `None` if there is no commit
+in that Session for the key, or a `FrameReference`. A missing Session, an
+inaccessible Store or conflicting metadata raises a structured error. Check the
+key before reconstructing source inputs. On a hit, reopen its exact
+`artifact_id` with `session.persisted_frame(...)` after resuming the same Session.
 
 ## Resource lifetime and native cancellation
 
@@ -336,10 +353,10 @@ a repair that identifies the original backing.
 same atomic commit as its data and metadata. The text is preserved unchanged and
 belongs to the commit, not the computed result or expression identity. Stored
 Frames expose read-only `description`; pending and memory Frames require an
-explicit persist first. Repeating stored persist with omitted/None or the same
+explicit persist first. Repeating unkeyed stored persist with omitted/None or the same
 description validates and returns that commit. A different non-None description
-fails; derive a new Frame and `persist(description=...)` it for a new commit. New commits do
-not inherit an ancestor's description.
+fails. Publish a derivative or pass a fresh `request_key` to save a new commit.
+New commits use their own explicit descriptions.
 
 `session.persisted_frames(*, limit=20, cursor=None)` returns immutable
 `PersistedFrameSummaryPage` items with `artifact_id`, `committed_at`, optional
@@ -458,6 +475,16 @@ independent immutable Parquet snapshots under `.marivo/server/dataframes/`.
 They require no Analysis Session or Store. `saved.ref.to_dict()` exports an
 AnalysisFrame reference including Store identity; plain-table publication returns
 a DataFrameReference with its resolved absolute project_root and result_id.
+Pass `request_key=key` to bind one immutable output request in that project. The
+complete snapshot precedes atomic publication of its write-once request receipt.
+Competing saves of the same key return the first committed reference. Both key
+lookup and exact v2 reads require the committed receipt for keyed snapshots. A
+retry can discard that key's abandoned staged files before saving a new snapshot.
+`mv.find_dataframe_reference` reads the receipt and snapshot metadata without
+reading rows. A missing receipt returns `None`. A missing snapshot behind a
+committed receipt signals storage loss and requires restoring that exact snapshot.
+The DataFrame key scope is independent of Frame keys. Omit the key to generate a
+new reference each time.
 `mv.read_dataframe(reference)` reads that
 identity locally into a detached immutable DataFrameResult with saved UTC commit
 time, logical row count and ordered Arrow schema. Its `to_pandas()` returns an

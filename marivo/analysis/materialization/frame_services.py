@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 
 from marivo._definition.types import Owner
 from marivo.analysis.core.frame_data import StoredFrameBacking
-from marivo.analysis.materialization import terminal_publication
+from marivo.analysis.materialization import terminal_publication, terminal_store
 from marivo.analysis.materialization.contracts import SessionRecord, parse_timestamp
 from marivo.analysis.materialization.graph_reading import FrameReader, open_manifest
 from marivo.analysis.materialization.run_records import load_run
@@ -86,6 +86,10 @@ class LocalFrameServices:
         value = open_manifest(self.store, self.session_ref, artifact_id)
         return StoredFrameBacking.from_manifest(value)
 
+    def open_requested_frame(self, request_digest: str) -> StoredFrameBacking | None:
+        value = terminal_store.requested_manifest(self.store, self.session_ref, request_digest)
+        return None if value is None else StoredFrameBacking.from_manifest(value)
+
     def read_attribution_keys(self, key: SavedAttributionKey) -> CompletedFrameData:
         """Read an owned, detached Population key checkpoint by its receipt."""
         return FrameReader(self.store, self.session_ref).attribution_keys(key)
@@ -115,6 +119,7 @@ class LocalFrameServices:
         *,
         description: str | None = None,
         attribution: PreparedFrameAttribution | None = None,
+        request_digest: str | None = None,
     ) -> StoredFrameBacking:
         """Publish an already completed result through the original local Store."""
         if type(self) is not LocalFrameServices:
@@ -125,5 +130,10 @@ class LocalFrameServices:
                 "frame.persist",
             )
         return terminal_publication.publish_completed(
-            self.store, self.session_ref, result, description=description, attribution=attribution
+            self.store,
+            self.session_ref,
+            result,
+            description=description,
+            attribution=attribution,
+            request_digest=request_digest,
         )

@@ -21,6 +21,7 @@ ResultErrorCode: TypeAlias = Literal[
     "result_publication_failed",
     "result_read_failed",
 ]
+ResultTarget: TypeAlias = Literal["persist_dataframe", "read_dataframe", "find_dataframe_reference"]
 
 
 class ResultStorageError(AnalysisError):
@@ -33,7 +34,7 @@ class ResultStorageError(AnalysisError):
         received: str,
         repair: str,
         *,
-        target: Literal["persist_dataframe", "read_dataframe"] = "persist_dataframe",
+        target: ResultTarget = "persist_dataframe",
         expected: str = "a supported complete result in the bound project",
         repair_kind: RepairKind | None = None,
     ) -> None:
@@ -61,7 +62,7 @@ def state_path(
     root: Path,
     relative: str,
     *,
-    target: Literal["persist_dataframe", "read_dataframe"] = "persist_dataframe",
+    target: ResultTarget = "persist_dataframe",
 ) -> Path:
     path = root / ".marivo" / "server" / relative
     if any(item.is_symlink() for item in (path, *path.parents) if item != root.parent):
@@ -76,23 +77,32 @@ def state_path(
     return path
 
 
+def commit_file(staged: Path, path: Path) -> None:
+    with staged.open("rb") as stream:
+        os.fsync(stream.fileno())
+    os.replace(staged, path)
+    directory = os.open(path.parent, os.O_RDONLY)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
+
+
 @contextmanager
-def publication_file(path: Path) -> Iterator[Path]:
+def publication_file(path: Path, *, staging_path: Path | None = None) -> Iterator[Path]:
     temporary: Path | None = None
     try:
         path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        descriptor, name = tempfile.mkstemp(prefix=".publishing-", dir=path.parent)
-        os.close(descriptor)
-        temporary = Path(name)
+        if staging_path is None:
+            descriptor, name = tempfile.mkstemp(prefix=".publishing-", dir=path.parent)
+            os.close(descriptor)
+            temporary = Path(name)
+        else:
+            descriptor = os.open(staging_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+            temporary = staging_path
+            os.close(descriptor)
         yield temporary
-        with temporary.open("rb") as stream:
-            os.fsync(stream.fileno())
-        os.replace(temporary, path)
-        directory = os.open(path.parent, os.O_RDONLY)
-        try:
-            os.fsync(directory)
-        finally:
-            os.close(directory)
+        commit_file(temporary, path)
     except OSError:
         raise ResultStorageError(
             "result_publication_failed",

@@ -19,7 +19,13 @@ from tests.shared_fixtures import DslCaseFactory, terminal_run, terminal_runs
 
 
 def test_lifecycle_surface_has_one_explicit_entrypoint() -> None:
-    assert set(mv.session.__all__) == {"get_or_create", "resume", "recent", "inspect"}
+    assert set(mv.session.__all__) == {
+        "find_frame_reference",
+        "get_or_create",
+        "resume",
+        "recent",
+        "inspect",
+    }
     assert tuple(signature(mv.session.get_or_create).parameters) == (
         "name",
         "question",

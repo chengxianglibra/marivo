@@ -5,9 +5,10 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import FrozenInstanceError
 from pathlib import Path
-from threading import Event
+from threading import Barrier, Event
 
 import pandas as pd
 import pyarrow.parquet as pq
@@ -99,6 +100,110 @@ def test_reference_and_snapshot_do_not_follow_mutations(tmp_path: Path) -> None:
         "rows": [["99"]],
         "row_count": 1,
     }
+
+
+def test_concurrent_dataframe_requests_share_one_snapshot(tmp_path: Path) -> None:
+    committing = Barrier(2, timeout=10)
+    key = "delivery:区域"
+
+    def save() -> mv.DataFrameReference:
+        committing.wait()
+        return mv.persist_dataframe(
+            pd.DataFrame({"count": [11]}), project_root=tmp_path, request_key=key
+        )
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        attempts = [pool.submit(save) for _ in range(2)]
+        first, second = (attempt.result(timeout=15) for attempt in attempts)
+    assert first == second == mv.find_dataframe_reference(key, project_root=tmp_path)
+    assert mv.read_dataframe(first).to_pandas()["count"].tolist() == [11]
+    assert len(list((tmp_path / ".marivo/server/dataframes").glob("*.parquet"))) == 1
+    empty = tmp_path / "other"
+    empty.mkdir()
+    assert mv.find_dataframe_reference(key, project_root=empty) is None
+    assert list(empty.iterdir()) == []
+    foreign = mv.persist_dataframe(
+        pd.DataFrame({"count": [40]}), project_root=empty, request_key=key
+    )
+    independent = mv.persist_dataframe(
+        pd.DataFrame({"count": [12]}), project_root=tmp_path, request_key="delivery:second"
+    )
+    assert len({first, independent, foreign}) == 3
+    first_path = tmp_path / ".marivo/server/dataframes" / f"{first.result_id}.parquet"
+    first_path.unlink()
+    with pytest.raises(ResultStorageError, match="absent"):
+        mv.find_dataframe_reference(key, project_root=tmp_path)
+    with pytest.raises(ResultStorageError, match="absent"):
+        mv.persist_dataframe(pd.DataFrame({"count": [50]}), project_root=tmp_path, request_key=key)
+
+
+@pytest.mark.parametrize(
+    "point", ["before_intent", "before_snapshot", "before_commit", "after_commit"]
+)
+def test_dataframe_request_lookup_after_process_loss(tmp_path: Path, point: str) -> None:
+    publisher = """
+import os, sys
+from pathlib import Path
+import pandas as pd
+import marivo.analysis as mv
+from marivo.analysis.materialization import result_files
+
+replace = os.replace
+def exit_at_commit(source, target):
+    point = sys.argv[2]
+    if point == 'before_intent' and target.suffix == '.pending':
+        os._exit(37)
+    if point == 'before_snapshot' and target.suffix == '.parquet':
+        os._exit(37)
+    if target.suffix == '.ref':
+        if point == 'after_commit':
+            replace(source, target)
+        os._exit(37)
+    return replace(source, target)
+
+result_files.os.replace = exit_at_commit
+mv.persist_dataframe(pd.DataFrame({'count': [31]}), project_root=Path(sys.argv[1]), request_key='task')
+"""
+    completed = subprocess.run(
+        [sys.executable, "-c", publisher, str(tmp_path), point],
+        check=False,
+        capture_output=True,
+        timeout=25,
+    )
+    assert completed.returncode == 37, completed.stderr.decode()
+    before = sorted(tmp_path.rglob("*"))
+    reference = mv.find_dataframe_reference("task", project_root=tmp_path)
+    assert sorted(tmp_path.rglob("*")) == before
+    if point == "after_commit":
+        assert reference is not None
+        assert mv.read_dataframe(reference).to_pandas()["count"].tolist() == [31]
+    else:
+        assert reference is None
+    snapshots = tmp_path / ".marivo/server/dataframes"
+    if point == "before_commit":
+        (staged,) = snapshots.glob("*.parquet")
+        with pytest.raises(ResultStorageError, match="no matching committed request receipt"):
+            mv.read_dataframe(
+                {
+                    "schema": "marivo.dataframe_ref/v2",
+                    "project_root": str(tmp_path.resolve()),
+                    "result_id": staged.stem,
+                }
+            )
+        with pytest.raises(ResultStorageError, match="no matching committed request receipt"):
+            read(tmp_path, staged.stem)
+    retry = mv.persist_dataframe(
+        pd.DataFrame({"count": [32]}), project_root=tmp_path, request_key="task"
+    )
+    assert mv.find_dataframe_reference("task", project_root=tmp_path) == retry
+    assert mv.read_dataframe(retry).to_pandas()["count"].tolist() == [
+        31 if point == "after_commit" else 32
+    ]
+    assert list(snapshots.iterdir()) == [snapshots / f"{retry.result_id}.parquet"]
+    assert sorted(path.suffix for path in (snapshots.parent / "dataframe-requests").iterdir()) == [
+        ".lock",
+        ".ref",
+    ]
 
 
 def test_frame_reference_requires_explicit_persistence(

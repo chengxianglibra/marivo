@@ -3,12 +3,32 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from hashlib import sha256
 from pathlib import Path
 from typing import Literal, TypedDict
 
 from typing_extensions import override
 
 from marivo._kernel.render import Card, RenderableResult
+from marivo.analysis.model.errors import reject
+
+
+def request_key_digest(value: object, *, target: str) -> str:
+    """Encode an exact caller key without storing its text in result state."""
+    if type(value) is str and value:
+        try:
+            return sha256(value.encode("utf-8")).hexdigest()
+        except UnicodeEncodeError:
+            received = "a string with invalid Unicode"
+    else:
+        received = "an empty string" if type(value) is str else type(value).__name__
+    reject(
+        "a nonempty UTF-8 request key",
+        received,
+        "Pass the same nonempty string used for this output request.",
+        f"{target}.request_key",
+        canonical_id=target,
+    )
 
 
 class FrameReferenceWire(TypedDict):

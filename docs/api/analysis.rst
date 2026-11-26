@@ -523,8 +523,8 @@ Evaluation, publication and recovery
 
 Compute creates no Artifact or temporary saved result. Expression persist
 completes evaluation first, then publishes that existing result ID through the
-single Store 30 writer transaction. Memory persist never reevaluates. Stored
-persist validates commit metadata and returns itself without another publication.
+single Store 30 writer transaction. Memory persist uses captured data. Stored
+persist without a key validates commit metadata and returns the original Frame.
 A derived or computed memory Frame never exposes an ancestor commit identity. Unknown publication outcome is reconciled, not recomputed.
 
 Completed data owns source-free values, coordinates, presence and captured metadata:
@@ -541,10 +541,19 @@ caller selection; no implicit latest result is selected.
 
 ``frame.persist(description=None)`` optionally saves caller-supplied purpose text
 unchanged in the atomic commit. Read it through ``saved.description``; pending and
-memory Frames require explicit persistence first. Stored persist retains the
+memory Frames require explicit persistence first. Unkeyed stored persist retains the
 original description for omitted/None or equal text and rejects a different
 non-None value. New commits do not inherit descriptions from input commits.
 Descriptions help identify results and do not certify their meaning.
+
+``frame.persist(request_key=key)`` binds a nonempty UTF-8 key to one immutable
+output in the owning Store and Session. Concurrent attempts return the first
+committed Frame for that key. A fresh key explicitly publishes a new commit,
+including when the input is a stored Frame. Before reconstructing source inputs,
+use ``mv.session.find_frame_reference(session_id, key)`` to get the fixed
+``FrameReference`` or ``None`` if the key has no commit in the existing Session.
+Lookup reads commit metadata without acquiring the writer guard or performing
+recovery.
 
 The directory reads one metadata snapshot with no result files, Catalog or
 source access, recovery, publication or Session update. Limits are 1..100; pages
@@ -709,6 +718,7 @@ Session lifecycle
    resume
    recent
    inspect
+   find_frame_reference
 
 Nested method-fact records
 --------------------------
@@ -772,6 +782,8 @@ Fixed result publication and reading
 ------------------------------------
 
 .. autofunction:: marivo.analysis.persist_dataframe
+
+.. autofunction:: marivo.analysis.find_dataframe_reference
 
 .. autofunction:: marivo.analysis.read_dataframe
 

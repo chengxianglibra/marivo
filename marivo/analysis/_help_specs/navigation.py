@@ -371,7 +371,7 @@ _PAGES = (
         guidance=(
             "Create or recover a repeatable name, discover retained IDs, inspect metadata or resume an exact existing ID. Session recovery restores context, not Python variables or unsaved Frames, and does not replay source observations.",
             "Reopen exact committed data with persisted_frame(id); read its captured metadata directly. Continue fixed-data operations or explicitly construct new source inputs through operators.",
-            "Recover the Session before inspecting an uncertain publication. Discover lost Artifact IDs with persisted_frames(); compare descriptions and schema before selecting an exact ID. Older Stores coexist unchanged; read/export them in a compatible environment. Names, IDs and saved Frames remain independent across generations.",
+            "Recover a keyed publication with find_frame_reference(session_id, request_key). For other uncertain publications, resume the Session and inspect persisted_frames(). Older Stores keep independent identities and require a compatible environment.",
         ),
         related=("operators",),
         route_summaries=(
@@ -382,6 +382,10 @@ _PAGES = (
             ("session.recent", "Discover retained Session IDs."),
             ("session.inspect", "Inspect an existing Session's metadata."),
             ("session.resume", "Recover one exact existing Session ID."),
+            (
+                "session.find_frame_reference",
+                "Find a committed Frame reference by its original request key.",
+            ),
             ("session.persisted_frames", "Discover committed Frames by description and structure."),
             ("session.persisted_frame", "Reopen one exact committed Frame in this Session."),
             (

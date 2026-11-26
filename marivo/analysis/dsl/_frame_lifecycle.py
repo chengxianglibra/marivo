@@ -128,39 +128,6 @@ def require_stored(backing: FrameBacking, member: str) -> StoredFrameBacking:
     return backing
 
 
-def validate_persist_description(
-    local: LocalFrameServices, backing: FrameBacking, description: str | None
-) -> None:
-    if description is not None and type(description) is not str:
-        reject(
-            "a description string or None",
-            type(description).__name__,
-            "Pass a purpose string or omit description.",
-            "frame.persist.description",
-            canonical_id="analysis_frame.persist",
-        )
-    if not isinstance(backing, StoredFrameBacking):
-        return
-    selected = local.open_frame(backing.artifact_id)
-    if selected != backing:
-        reject(
-            "the exact original committed descriptor",
-            backing.artifact_id,
-            "Preserve the selected Artifact metadata.",
-            "frame.persist",
-            canonical_id="analysis_frame.persist",
-        )
-    if description is not None and description != selected.description:
-        reject(
-            "the immutable saved description or None",
-            repr(description),
-            "Omit description to retain the commit. To change the description, derive a new Frame "
-            "and persist(description=...) to publish a new commit.",
-            "frame.persist.description",
-            canonical_id="analysis_frame.persist",
-        )
-
-
 def stored_backing(
     local: LocalFrameServices,
     data: ArtifactData,
@@ -173,6 +140,9 @@ def stored_backing(
     backing = StoredFrameBacking(
         artifact_id, data, metadata, method_facts, description, attribution
     )
+    return backing, stored_input_id(local, artifact_id)
+
+
+def stored_input_id(local: LocalFrameServices, artifact_id: str) -> str:
     identity = dumps((local.store.store_id, local.session_ref, artifact_id), separators=(",", ":"))
-    input_id = "stored_" + sha256(identity.encode()).hexdigest()
-    return backing, input_id
+    return "stored_" + sha256(identity.encode()).hexdigest()

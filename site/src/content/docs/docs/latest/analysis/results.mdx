@@ -78,15 +78,35 @@ print(saved.description)
 `description` is optional and defaults to `None`; text is saved unchanged in the
 same atomic commit. Missing descriptions are shown explicitly. They are caller
 claims, not verification of business meaning. A saved Frame retains its
-immutable description on repeated `persist()` calls; passing a different
-non-None description fails. A new commit requires a new explicit description.
+immutable description on repeated `persist()` calls without a request key;
+passing a different non-None description fails. Each new commit can carry its
+own optional description.
 
 Discovery reads only current-generation Session metadata, without result files,
-models or sources. Recover the Session before checking an uncertain publication
-outcome. Continue with `session.persisted_frames(limit=20, cursor=page.next_cursor)`
+models or sources. For an uncertain unkeyed publication, recover the Session
+before checking the directory. Continue with `session.persisted_frames(limit=20, cursor=page.next_cursor)`
 when `page.has_more` is true; retain the same limit. Limits are 1..100. Pages do
 not freeze concurrent history; start from the first page to discover new commits.
 Older generations remain independent and require a compatible environment.
+
+## Recover a keyed Frame publication
+
+Bind a nonempty string to one immutable output request and retain its key and
+Session ID before dispatch. Save via `frame.persist(request_key=request_key)`.
+The first commit wins within the owning Store and Session. Use a fresh key for a
+new commit, including when publishing the captured values of a stored Frame.
+
+```python
+reference = mv.session.find_frame_reference(session_id, request_key)
+if reference is not None:
+    session = mv.session.resume(reference.session_id)
+    saved = session.persisted_frame(reference.artifact_id)
+```
+
+Lookup reads commit metadata with no writer lock, recovery or source access.
+`None` means the key has no commit in the selected Session. Storage or Session
+errors are reported separately. For a pandas table, use
+[`mv.find_dataframe_reference`](/docs/latest/reference/read-service/#read-a-table-in-python).
 
 ## Read evidence in context
 

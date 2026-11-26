@@ -133,6 +133,7 @@ from marivo.analysis.model.time_facts import (
     FrameTrailingPeriodsWindow as FrameTrailingPeriodsWindow,
 )
 from marivo.analysis.model.time_facts import FrameWallClockSourceTime as FrameWallClockSourceTime
+from marivo.analysis.results import find_dataframe_reference as find_dataframe_reference
 from marivo.analysis.results import persist_dataframe as persist_dataframe
 from marivo.analysis.results import read_dataframe as read_dataframe
 from marivo.analysis.session.core import Session as Session
@@ -227,6 +228,7 @@ __all__ = [
     "all_history",
     "baseline",
     "coordinates",
+    "find_dataframe_reference",
     "grain",
     "identity",
     "in_population",

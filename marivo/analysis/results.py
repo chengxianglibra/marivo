@@ -1,5 +1,7 @@
 """Explicit persistence and source-free reading of plain pandas results."""
 
+from __future__ import annotations
+
 import re
 from pathlib import Path
 
@@ -7,17 +9,34 @@ import pandas as pd
 
 from marivo._kernel.project import resolve_project_root
 from marivo.analysis.materialization.carriers.dataframe_result import DataFrameResult
-from marivo.analysis.materialization.dataframe_store import publish, read
-from marivo.analysis.materialization.result_files import ResultStorageError
+from marivo.analysis.materialization.dataframe_store import find_reference, publish, read
+from marivo.analysis.materialization.result_files import ResultStorageError, ResultTarget
 from marivo.analysis.model.result_reference import (
     DataFrameReference,
     DataFrameReferenceWire,
     make_dataframe_reference,
+    request_key_digest,
 )
 
 
+def _project_root(project_root: str | Path | None, *, target: ResultTarget) -> Path:
+    root = resolve_project_root() if project_root is None else Path(project_root).resolve()
+    if not root.is_dir():
+        raise ResultStorageError(
+            "invalid_parameter",
+            "project_root",
+            "directory does not exist",
+            "Pass an existing project directory.",
+            target=target,
+        )
+    return root
+
+
 def persist_dataframe(
-    frame: pd.DataFrame, *, project_root: str | Path | None = None
+    frame: pd.DataFrame,
+    *,
+    project_root: str | Path | None = None,
+    request_key: str | None = None,
 ) -> DataFrameReference:
     """Save one immutable plain-table snapshot in the bound project.
 
@@ -26,6 +45,7 @@ def persist_dataframe(
             unnamed RangeIndex and supported scalar values.
         project_root: Exact existing destination directory; omission uses the
             project environment/current-directory discovery rules.
+        request_key: Optional nonempty UTF-8 string for one immutable project-local request.
     Returns:
         A fixed DataFrameReference for the saved result.
     Example:
@@ -34,22 +54,41 @@ def persist_dataframe(
         >>> reference.to_dict()  # doctest: +SKIP
     Constraints:
         Explicit I/O; creates no Session, Analysis Store or source connection.
-        Each call saves a new version. Does not save attrs or infer semantics.
+        A missing key saves a new version. The first commit for a given key wins;
+        other attempts return its existing reference. The snapshot carries values
+        without pandas attrs or inferred semantics.
         No HTTP server or optional API dependency is required.
     """
-    root = resolve_project_root() if project_root is None else Path(project_root).resolve()
-    if not root.is_dir():
-        raise ResultStorageError(
-            "invalid_parameter",
-            "project_root",
-            "directory does not exist",
-            "Pass an existing project directory.",
-        )
+    root = _project_root(project_root, target="persist_dataframe")
     if not isinstance(frame, pd.DataFrame):
         raise ResultStorageError(
             "invalid_parameter", "frame", type(frame).__name__, "Pass a pandas DataFrame."
         )
-    return publish(root, frame)
+    digest = (
+        None if request_key is None else request_key_digest(request_key, target="persist_dataframe")
+    )
+    return publish(root, frame, request_digest=digest)
+
+
+def find_dataframe_reference(
+    request_key: str, *, project_root: str | Path | None = None
+) -> DataFrameReference | None:
+    """Find the committed DataFrame reference for an exact project-local request key.
+
+    Args:
+        request_key: Nonempty UTF-8 string supplied to persist_dataframe.
+        project_root: Existing project directory; omission discovers the project.
+
+    Returns:
+        The fixed DataFrameReference, or None when this key has no commit.
+
+    Example: ``reference = mv.find_dataframe_reference(request_key, project_root=root)``.
+
+    Constraints: Reads snapshot metadata only. Missing keys create no state.
+    Inaccessible or corrupt storage raises AnalysisError.
+    """
+    digest = request_key_digest(request_key, target="find_dataframe_reference")
+    return find_reference(_project_root(project_root, target="find_dataframe_reference"), digest)
 
 
 def read_dataframe(

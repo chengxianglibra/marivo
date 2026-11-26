@@ -67,6 +67,13 @@ _SESSION_OPERATIONS: tuple[tuple[object, str, str, str, str], ...] = (
         "Read one existing Session snapshot; no recovery or activation. Missing current Store or ID raises SessionNotFoundError; older paths provide guidance without verifying ID ownership.",
     ),
     (
+        session_namespace,
+        "find_frame_reference",
+        "FrameReference | None",
+        "import marivo.analysis as mv\nresult = mv.session.find_frame_reference(session_id, request_key)",
+        "Find one committed Frame reference for an exact output request key in an existing Session, without taking a writer guard.",
+    ),
+    (
         Session,
         "members",
         "Population",
@@ -177,6 +184,7 @@ _ACQUISITION = {
     "limit": "Choose a page size within the owning read's bounded interval.",
     "cursor": "Use the preceding page's opaque next_cursor with the identical selection.",
     "session_id": "Use the exact existing Session id.",
+    "request_key": "Use the nonempty UTF-8 key originally passed to frame.persist().",
     "artifact_id": "Use the exact saved Frame's artifact_id string from this Session; objects and Refs are not IDs.",
     "metrics": "Root Metric or nonempty list/tuple: local names in order. Expressions and counts need a nonempty Mapping {'total': expr}. Names: distinct, nonempty, not business identity; no dots, backslashes, controls or left_present/right_present.",
     "entity": "Pass a resolved governed Entity, not a Ref or path.",
@@ -297,6 +305,8 @@ def _session_operation_descriptors(descriptors: list[Descriptor]) -> None:
                 ),
                 related=("session.resume", "session.persisted_frames")
                 if name == "persisted_frame"
+                else ("analysis_frame.persist", "session.persisted_frame")
+                if name == "find_frame_reference"
                 else ("session.persisted_frame", "runtime.PersistedFrameSummaryPage")
                 if name == "persisted_frames"
                 else (
@@ -323,6 +333,7 @@ def _session_operation_descriptors(descriptors: list[Descriptor]) -> None:
                     "values",
                     "persisted_frame",
                     "persisted_frames",
+                    "find_frame_reference",
                     "population_from",
                 )
                 else (effect,),
@@ -349,6 +360,8 @@ def _session_operation_descriptors(descriptors: list[Descriptor]) -> None:
                     if name == "inspect"
                     else ("session_id", "artifact_id")
                     if name == "persisted_frame"
+                    else ("session_id", "request_key")
+                    if name == "find_frame_reference"
                     else ("session", "frame", "target")
                     if name == "population_from"
                     else ("session", "revenue")
@@ -364,7 +377,14 @@ def _session_operation_descriptors(descriptors: list[Descriptor]) -> None:
                     else ("session",),
                     "result",
                     output,
-                    name not in ("members", "frame", "persisted_frame", "population_from"),
+                    name
+                    not in (
+                        "members",
+                        "frame",
+                        "persisted_frame",
+                        "find_frame_reference",
+                        "population_from",
+                    ),
                 ),
             )
         )

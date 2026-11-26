@@ -210,6 +210,48 @@ def _write_attribution(
     )
 
 
+def _recover_commit(
+    store: SessionStore, value: ArtifactManifest, request_digest: str | None
+) -> StoredFrameBacking | None:
+    session = value.session_id
+    invocation = value.run_id if request_digest is None else "request_" + request_digest
+    try:
+        with store.read_transaction() as conn:
+            original = load_run(conn, value.run_id)
+            if original is None:
+                raise invalid("original publication Run is unavailable")
+            if original.lifecycle == "succeeded":
+                saved = terminal_store.manifest(store, conn, original.output_artifact_ref or "")
+                if saved is None or saved != value or original.invocation_id != invocation:
+                    raise invalid("original publication read-back differs")
+                return StoredFrameBacking.from_manifest(saved)
+            if (
+                _one(
+                    conn,
+                    "SELECT 1 FROM dataset_artifacts WHERE artifact_ref=? OR (session_ref=? AND invocation_id=?)",
+                    (value.artifact_id, session, invocation),
+                )
+                is not None
+            ):
+                raise invalid("original Run has conflicting publication metadata")
+    except Exception as error:
+        repair = (
+            f"Call mv.session.resume({session!r}), then persisted_frames() to inspect committed outputs before explicitly resubmitting; resubmission may create duplicates or read changed source data."
+            if request_digest is None
+            else f"Call mv.session.find_frame_reference({session!r}, request_key) with the original key before rebuilding inputs or resubmitting."
+        )
+        raise RecoveryPendingError(
+            expected="a confirmed original terminal publication outcome",
+            received="commit acknowledgement or read-back is unavailable",
+            repair=f"Publication may already have succeeded. {repair}",
+            stage="terminal_commit_unknown",
+            help_target="session.resume"
+            if request_digest is None
+            else "session.find_frame_reference",
+        ) from error
+    return None
+
+
 def publish_completed(
     store: SessionStore,
     session: str,
@@ -217,6 +259,7 @@ def publish_completed(
     *,
     description: str | None = None,
     attribution: PreparedFrameAttribution | None = None,
+    request_digest: str | None = None,
 ) -> StoredFrameBacking:
     """Publish independent checked output; no evaluation or source access is possible."""
     data = _copy_publication_output(result)
@@ -228,9 +271,12 @@ def publish_completed(
     value: ArtifactManifest | None = None
     committing = False
     phase: RunFailurePhase = "storage_staging"
-    with session_writer_guard(store.layout.lock_path(session), session_ref=session):
-        if store.session(session) is None:
-            raise invalid("Session is absent from its owning Store")
+    with session_writer_guard(
+        store.layout.lock_path(session), session_ref=session, wait=request_digest is not None
+    ):
+        saved = terminal_store.requested_manifest(store, session, request_digest)
+        if saved is not None:
+            return StoredFrameBacking.from_manifest(saved)
         reconcile(store, session, _event)
         try:
             run_ref = _new_run_ref()
@@ -278,40 +324,16 @@ def publish_completed(
             _event("terminal_files_published")
             phase = "publication"
             committing = True
-            terminal_store.publish(store, value, metadata, resources, _event)
+            terminal_store.publish(
+                store, value, metadata, resources, _event, request_digest=request_digest
+            )
             return StoredFrameBacking.from_manifest(value)
         except BaseException as failure:
             if committing:
-                try:
-                    with store.read_transaction() as conn:
-                        original = load_run(conn, run_ref or "")
-                        if original is None:
-                            raise invalid("original publication Run is unavailable")
-                        if original.lifecycle == "succeeded":
-                            saved = terminal_store.manifest(
-                                store, conn, original.output_artifact_ref or ""
-                            )
-                            if saved is None or saved != value:
-                                raise invalid("original publication read-back differs")
-                            return StoredFrameBacking.from_manifest(saved)
-                        if (
-                            value is not None
-                            and _one(
-                                conn,
-                                "SELECT 1 FROM dataset_artifacts WHERE artifact_ref=? OR invocation_id=?",
-                                (value.artifact_id, run_ref),
-                            )
-                            is not None
-                        ):
-                            raise invalid("original Run has conflicting publication metadata")
-                except Exception as error:
-                    raise RecoveryPendingError(
-                        expected="a confirmed original terminal publication outcome",
-                        received="commit acknowledgement or read-back is unavailable",
-                        repair=f"Publication may already have succeeded. Call mv.session.resume({session!r}), then persisted_frames() to inspect committed outputs before explicitly resubmitting; resubmission may create duplicates or read changed source data.",
-                        stage="terminal_commit_unknown",
-                        help_target="session.resume",
-                    ) from error
+                assert value is not None
+                recovered = _recover_commit(store, value, request_digest)
+                if recovered is not None:
+                    return recovered
             if run_ref is not None:
                 try:
                     with store.read_transaction() as conn:

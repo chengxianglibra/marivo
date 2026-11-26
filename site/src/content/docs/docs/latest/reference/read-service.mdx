@@ -21,7 +21,7 @@ Only stored Frames have a `ref`; reading it never computes or saves a result.
 The reference contains `schema: "marivo.frame_ref/v2"`, `store_id`, `session_id`
 and `artifact_id`, all captured from the saved Frame. Pending or memory Frames
 require explicit `persist()`. An already computed Frame is saved without rereading
-sources; an already stored Frame retains its existing commit.
+sources; a stored Frame passed to `persist()` without a key retains its existing commit.
 
 Plain tables have an independent public entry point:
 
@@ -41,8 +41,8 @@ The DataFrame reference contains `schema: "marivo.dataframe_ref/v2"`, the resolv
 absolute `project_root` and `result_id`. Together they locate one saved snapshot.
 The explicit save root is the exact existing directory; omission uses normal
 project discovery. Saving needs no Session, Analysis Store, Catalog,
-source connection, running HTTP service or optional API dependencies. Every call
-creates a new fixed identity. Later edits to the original table do not affect it.
+source connection, running HTTP service or optional API dependencies. Each call
+without a request key creates a new fixed identity. The snapshot preserves its saved values.
 Neither reference includes URLs, credentials, a report identity or producer code.
 Keep the service connection separately in the consuming application.
 
@@ -55,6 +55,13 @@ are retained. `attrs` is not saved as semantic metadata. Plain tables do not gai
 inferred units, lineage, axes, periods or source freshness.
 
 ## Read a table in Python
+
+For recoverable publication, give one immutable request a nonempty string key
+and call `mv.persist_dataframe(table, project_root=root, request_key=key)`.
+Competing saves in the same project return its first committed reference.
+`mv.find_dataframe_reference(key, project_root=root)` reads commit metadata only
+and returns `None` when the key has no commit. It raises for inaccessible or
+corrupt state, including a committed receipt whose snapshot is missing.
 
 Pass the saved reference object or its original `to_dict()` dictionary, including
 one recovered from JSON, to `mv.read_dataframe()`:

@@ -52,7 +52,6 @@ from marivo.analysis.dsl._frame_lifecycle import (
     new_frame_id,
     require_stored,
     stored_backing,
-    validate_persist_description,
 )
 from marivo.analysis.dsl._frame_ops import (
     bind_axis_pairs,
@@ -81,8 +80,8 @@ from marivo.analysis.dsl.baseline import (
     validate_baseline_options,
 )
 from marivo.analysis.dsl.column import Column, _Statistic, column_expression, column_value_kind
-from marivo.analysis.dsl.frame_attribution_storage import prepare_attribution
 from marivo.analysis.dsl.frame_axis import FrameAxis, make_frame_axis
+from marivo.analysis.dsl.frame_persistence import persist_frame
 from marivo.analysis.materialization.carriers.frame_page import FramePage, FramePeriodPage
 from marivo.analysis.materialization.frame_paging import read_frame_periods
 from marivo.analysis.materialization.frame_services import LocalFrameServices
@@ -96,8 +95,6 @@ from marivo.analysis.model.data_schema import DataSchema
 from marivo.analysis.model.errors import reject
 from marivo.analysis.model.frame_contracts import (
     FrameIdentity,
-    frame_backing,
-    frame_derivation_of,
     frame_input_id,
     frame_logical_schema,
 )
@@ -829,42 +826,30 @@ class AnalysisFrame(FrameIdentity):
         return self._local.read_method_facts(self._backing)
 
     @traced(surface="analysis", operation="analysis_frame.persist", stage="execute", capture="long")
-    def persist(self, *, description: str | None = None) -> AnalysisFrame:
-        """Publish a completed result; exact stored roots return themselves.
+    def persist(
+        self, *, description: str | None = None, request_key: str | None = None
+    ) -> AnalysisFrame:
+        """Publish a completed result or return the commit for this request.
 
-        Args: description: Optional caller-supplied purpose, saved unchanged with this commit.
+        Args:
+            description: Optional caller-supplied purpose, saved unchanged with this commit.
+            request_key: Optional nonempty UTF-8 string for one output in this Store and Session.
+                Bind the key to one immutable request and use a fresh key for a new publication.
         Returns: A stored AnalysisFrame owned by the same original local service.
         Example: ``saved = frame.persist(description='Monthly revenue by region')``;
         ``print({'session_id': saved.session_id, 'artifact_id': saved.artifact_id})``.
         Constraints: Pending evaluation completes before publication admission;
-        memory publication does not reevaluate, and stored idempotence reads metadata only.
+        memory publication uses captured values. Without a key an exact stored root returns itself.
+        A fresh key publishes this Frame, including when the input is a stored root. The first
+        commit for a key wins, including its description. Committed retries read metadata only.
         For another process, output/save the returned Session and Artifact IDs before exit;
         no show call is required. An existing saved reference needs no new publication.
-        Discover lost commit IDs through session.persisted_frames(). A stored root
-        retains its description when omitted or None; a different non-None description
-        fails because commits are immutable. Descriptions do not certify data meaning.
+        Use mv.session.find_frame_reference(session_id, request_key) for exact keyed recovery,
+        or session.persisted_frames() to discover other commits. Without a key, a stored root
+        retains its description when omitted or None; a different non-None description fails.
         """
-        validate_persist_description(self._local, self._backing, description)
-        if isinstance(self._backing, StoredFrameBacking):
-            return self
-        completed = self.compute()
-        memory = frame_backing(completed)
-        assert isinstance(memory, MemoryFrameBacking)
-        declaration = frame_derivation_of(completed)
-        backing = self._local.publish(
-            memory.result,
-            description=description,
-            attribution=prepare_attribution(self._local, declaration),
-        )
-        return self._from_stored(
-            self._local,
-            backing.data,
-            artifact_id=backing.artifact_id,
-            metadata=backing.metadata,
-            method_facts=backing.method_facts,
-            description=backing.description,
-            derivation=declaration,
-            attribution=backing.attribution,
+        return persist_frame(
+            self, self._local, self.compute, description=description, request_key=request_key
         )
 
     @property

@@ -16,7 +16,7 @@ reference = saved.ref.to_dict()
 只有已持久化 Frame 具有 `.ref`，获取引用不会计算、保存或重查来源。引用包含
 `schema: "marivo.frame_ref/v2"`、`store_id`、`session_id`、`artifact_id`，均来自
 结果自身。待计算或内存 Frame 需显式 `persist()`；已计算结果保存时不重新查询，
-已保存结果保持既有提交。
+已保存结果无键调用 `persist()` 时沿用原提交。
 
 普通表格使用独立入口：
 
@@ -35,8 +35,8 @@ print(reference.to_dict())
 表格引用包含 `schema: "marivo.dataframe_ref/v2"`、解析后的绝对 `project_root` 和
 `result_id`，位置与身份共同定位一份保存快照。显式保存目录是精确的已有目标目录，
 省略时按项目发现规则解析。保存不创建 Session、Analysis Store、Catalog
-或数据源连接，也不要求 HTTP 服务或可选 API 依赖。每次保存产生新身份；后续修改原表
-不影响快照。引用不含服务地址、凭据、报告身份或生产代码，插件单独保存服务连接。
+或数据源连接，也不要求 HTTP 服务或可选 API 依赖。无键保存每次产生新身份，快照保留
+提交时的值。引用不含服务地址、凭据、报告身份或生产代码，插件单独保存服务连接。
 
 表格必须具有默认无名 RangeIndex、唯一非空字符串列名，列值支持空值、布尔、字符串、
 整数、float32/64、Decimal、日期、时间戳和 duration。业务索引需显式移到列。
@@ -44,6 +44,11 @@ print(reference.to_dict())
 受支持的精确值。`attrs` 不作为语义元数据保存，不推断单位、血缘、时间轴或新鲜度。
 
 ## 在 Python 中读取表格
+
+为一个不可变输出请求分配非空字符串键，用
+`mv.persist_dataframe(table, project_root=root, request_key=key)` 保存。同一项目内并发保存
+时，首个提交成功的快照即为该键的结果。`mv.find_dataframe_reference(key, project_root=root)`
+只读提交元数据。键没有提交时返回 `None`，存储不可读、损坏或已提交的快照缺失时明确报错。
 
 将保存的引用对象或其原始 `to_dict()` 字典传给 `mv.read_dataframe()`；
 也可以使用从 JSON 恢复的引用字典：

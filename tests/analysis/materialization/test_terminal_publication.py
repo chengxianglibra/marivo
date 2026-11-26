@@ -9,10 +9,12 @@ import sqlite3
 import subprocess
 import sys
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import date, datetime, timezone
 from decimal import Decimal
 from pathlib import Path
+from threading import Barrier
 from types import TracebackType
 from typing import TYPE_CHECKING, Literal, NoReturn
 
@@ -387,6 +389,70 @@ def test_lost_commit_ack_returns_original_without_reexecution(
     assert stored_frame(session, artifact)["contribution"].tolist() == [60]
 
 
+def test_concurrent_frame_requests_share_one_committed_reference(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    computed = Barrier(2, timeout=10)
+    original = AnalysisFrame.compute
+
+    def compute(frame: AnalysisFrame) -> AnalysisFrame:
+        result = original(frame)
+        computed.wait()
+        return result
+
+    monkeypatch.setattr(AnalysisFrame, "compute", compute)
+    key = "delivery:区域"
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        attempts = [pool.submit(constant(session).persist, request_key=key) for _ in range(2)]
+        first, second = (attempt.result(timeout=15) for attempt in attempts)
+    assert first.ref == second.ref == mv.session.find_frame_reference(session.id, key)
+    assert session.persisted_frame(first.artifact_id).to_pandas()["answer"].tolist() == [7]
+    assert len(terminal_runs(session)) == len(session.persisted_frames().items) == 1
+
+
+def test_frame_request_scope_and_exact_stored_input(session: Session) -> None:
+    original = constant(session).persist(description="first", request_key="output")
+    second = original.persist(description="another request", request_key="output-2")
+    other = mv.session.get_or_create("other", timezone="UTC")
+    assert mv.session.find_frame_reference(other.id, "output") is None
+    foreign = constant(other, 12).persist(request_key="output")
+    assert len({original.artifact_id, second.artifact_id, foreign.artifact_id}) == 3
+    assert original.persist() is original
+    assert original.persist(request_key="output") is original
+    assert second.description == "another request"
+    assert second.to_pandas()["answer"].tolist() == [7]
+    assert mv.session.find_frame_reference(other.id, "output") == foreign.ref
+    assert mv.session.find_frame_reference(session.id, "output") == original.ref
+
+
+@pytest.mark.parametrize(
+    "mutation,diagnostic",
+    [
+        (
+            "UPDATE dataset_artifacts SET invocation_id='damaged'",
+            "producer without its committed Artifact",
+        ),
+        (
+            "ALTER TABLE dataset_artifacts RENAME COLUMN invocation_id TO damaged",
+            "metadata is unavailable",
+        ),
+    ],
+)
+def test_damaged_frame_request_metadata_never_allows_another_commit(
+    session: Session, mutation: str, diagnostic: str
+) -> None:
+    frame = constant(session)
+    frame.persist(request_key="original")
+    store = session._runtime.store
+    with store.write_transaction() as conn:
+        conn.execute(mutation)
+    with pytest.raises(AnalysisError, match=diagnostic):
+        mv.session.find_frame_reference(session.id, "original")
+    with pytest.raises(AnalysisError, match=diagnostic):
+        frame.persist(request_key="original")
+    assert len(terminal_runs(session)) == 1
+
+
 @pytest.fixture
 def source_session(
     semantic_project_factory: _SemanticProjectFactory,
@@ -621,6 +687,50 @@ def test_process_loss_reconciles_original_without_replay(session: Session, point
     assert stored_frame(session, saved)["value.0"].tolist() == [7]
     with store.read_transaction() as conn:
         assert conn.execute("SELECT count(*) FROM dataset_artifacts").fetchone()[0] == count_before
+
+
+@pytest.mark.parametrize("point", ["before_commit", "after_commit"])
+def test_lost_frame_request_receipt_is_resolved_by_atomic_commit(
+    session: Session, point: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = session._runtime.store.project_root
+    key = "retained:orders"
+    completed = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "tests.analysis.materialization.terminal_recovery_worker",
+            str(root),
+            session.id,
+            point,
+            key,
+        ],
+        cwd=Path(__file__).resolve().parents[3],
+        check=False,
+        capture_output=True,
+        timeout=25,
+    )
+    assert completed.returncode == 37, completed.stderr.decode()
+    runs = terminal_runs(session)
+    with session_writer_guard(session._runtime.store.layout.lock_path(session.id)):
+        reference = mv.session.find_frame_reference(session.id, key)
+    assert terminal_runs(session) == runs  # Lookup must neither recover nor acquire the writer.
+    if point == "before_commit":
+        assert reference is None
+        retry = constant(session).persist(request_key=key)
+        assert mv.session.find_frame_reference(session.id, key) == retry.ref
+        return
+    assert reference is not None
+    assert stored_frame(session, session.persisted_frame(reference.artifact_id))[
+        "contribution"
+    ].tolist() == [60]
+
+    def no_compute(frame: AnalysisFrame) -> AnalysisFrame:
+        pytest.fail("a committed request must not evaluate its inputs")
+
+    monkeypatch.setattr(AnalysisFrame, "compute", no_compute)
+    assert constant(session).persist(request_key=key).ref == reference
+    assert len(terminal_runs(session)) == 1
 
 
 @pytest.mark.release

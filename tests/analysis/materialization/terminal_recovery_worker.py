@@ -143,6 +143,7 @@ def main() -> None:
         "worker imported a different checkout"
     )
     root, session_id, point = Path(sys.argv[1]), sys.argv[2], sys.argv[3]
+    request_key = sys.argv[4] if len(sys.argv) > 4 else None
 
     def event(name: str) -> None:
         if name == point:
@@ -152,7 +153,9 @@ def main() -> None:
         runtime = DatasetRuntime.open(root, session_id, event=event)
         session = Session._from_runtime(runtime)
         terminal_publication._event = event
-        saved = AnalysisFrame._from_memory(runtime.local, method_result()).persist()
+        saved = AnalysisFrame._from_memory(runtime.local, method_result()).persist(
+            request_key=request_key
+        )
         print(saved.artifact_id)
     except SessionBusyError:
         sys.exit(38)

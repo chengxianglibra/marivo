@@ -1,4 +1,4 @@
-"""Non-blocking local Session exclusion, separate from SQLite transactions."""
+"""Local publication exclusion, separate from SQLite transactions."""
 
 from __future__ import annotations
 
@@ -8,11 +8,12 @@ import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
+from weakref import WeakValueDictionary
 
 from marivo.analysis.model.execution_errors import MaterializationError, SessionBusyError
 
 _MUTEX = threading.Lock()
-_LOCKS: dict[tuple[int, str], threading.Lock] = {}
+_LOCKS: WeakValueDictionary[tuple[int, str], threading.Lock] = WeakValueDictionary()
 _DESCRIPTORS: set[int] = set()
 
 
@@ -23,7 +24,7 @@ def _after_fork_child() -> None:
     for descriptor in _DESCRIPTORS:
         os.close(descriptor)
     _DESCRIPTORS = set()
-    _LOCKS = {}
+    _LOCKS = WeakValueDictionary()
     _MUTEX = threading.Lock()
 
 
@@ -36,13 +37,17 @@ os.register_at_fork(
 
 @contextmanager
 def session_writer_guard(
-    lock_path: Path, *, session_ref: str | None = None, help_target: str = "analysis_frame.persist"
+    lock_path: Path,
+    *,
+    session_ref: str | None = None,
+    help_target: str = "analysis_frame.persist",
+    wait: bool = False,
 ) -> Iterator[None]:
-    """Hold process-local and OS exclusion without waiting or admitting a contender."""
+    """Hold process-local and OS exclusion on the supplied publication path."""
     canonical = lock_path.absolute()
     if canonical.is_symlink() or any(parent.is_symlink() for parent in canonical.parents):
         raise MaterializationError(
-            expected="a local non-symlink Session lock path",
+            expected="a local non-symlink publication lock path",
             received="an indirect lock path",
             repair="Place the project generation on a supported local filesystem.",
             stage="writer_guard",
@@ -50,8 +55,9 @@ def session_writer_guard(
         )
     key = (os.getpid(), str(canonical))
     with _MUTEX:
+        # The owner and any waiters retain this path's guard until they exit.
         process_lock = _LOCKS.setdefault(key, threading.Lock())
-    if not process_lock.acquire(blocking=False):
+    if not process_lock.acquire(blocking=wait):
         raise SessionBusyError(session_ref=session_ref, help_target=help_target)
     descriptor: int | None = None
     locked = False
@@ -61,7 +67,7 @@ def session_writer_guard(
             descriptor = os.open(canonical, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
             _DESCRIPTORS.add(descriptor)
         try:
-            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fcntl.flock(descriptor, fcntl.LOCK_EX if wait else fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             raise SessionBusyError(session_ref=session_ref, help_target=help_target) from None
         locked = True
