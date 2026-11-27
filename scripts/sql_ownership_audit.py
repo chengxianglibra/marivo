@@ -428,6 +428,12 @@ def _manifest() -> Manifest:
         ("cursor.execute",),
         terminal_raw_sql,
     )
+    add(
+        "datasource/engines/_trino_bounded",
+        ("_Statement.run",),
+        ("self.transport.send",),
+        terminal_raw_sql,
+    )
 
     add(
         "datasource/engines/trino",
@@ -679,7 +685,13 @@ class _Scanner(ast.NodeVisitor):
     def visit_Call(self, node: ast.Call) -> None:
         call = self._call(node.func)
         leaf = call.rsplit(".", 1)[-1]
-        if leaf in SUBMIT_NAMES:
+        trino_statement_post = (
+            call == "self.transport.send"
+            and bool(node.args)
+            and isinstance(node.args[0], ast.Constant)
+            and node.args[0].value == "POST"
+        )
+        if leaf in SUBMIT_NAMES or trino_statement_post:
             self._record(node, "sql_submission_candidate", call)
         elif leaf in {"statement", "ProviderStatement", "render_provider_statement"}:
             self._record(node, "sql_statement_constructor", call)

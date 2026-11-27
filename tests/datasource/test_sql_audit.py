@@ -144,6 +144,7 @@ def test_current_product_has_only_classified_submitters() -> None:
         ("_read_unbounded_raw_sql", "backend.raw_sql"),
         ("read_bounded_raw_sql", "native.send_query_params"),
         ("MySQLBackend.read_bounded_raw_sql", "cursor.execute"),
+        ("_Statement.run", "self.transport.send"),
     }
 
 

@@ -465,7 +465,8 @@ diagnostic identify that outcome even when the driver had received some rows.
 | --- | --- |
 | PostgreSQL with psycopg | Libpq single-row mode. PostgreSQL receives the original query text through the extended protocol. |
 | MySQL and MariaDB with PyMySQL | Unbuffered `SSCursor`. The dedicated connection closes without draining unread rows. |
-| DuckDB, Trino and ClickHouse | `DatasourceSourceCapabilityError` before connecting for `max_rows`. The current drivers use buffered results or transport pages without an exact pull budget. |
+| Trino | Incremental decoding of rows in direct statement protocol pages. The reader stops decoding rows after the probe and does not request another page. It cancels unfinished queries through their continuation URI. |
+| DuckDB and ClickHouse | `DatasourceSourceCapabilityError` before connecting for `max_rows`. The current drivers use buffered results or transport pages without an exact pull budget. |
 
 The row budget constrains client result consumption. Source scan rows and
 bytes, server execution buffers, transport bytes and memory used per retained

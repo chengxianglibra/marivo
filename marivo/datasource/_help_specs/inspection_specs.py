@@ -43,7 +43,8 @@ SPECS: tuple[AuthoringCapability, ...] = (
         "raw_sql",
         "marivo.datasource.inspection.raw_sql.raw_sql",
         "Submit terminal SQL unchanged. By default read all rows. A positive max_rows uses "
-        "bounded retrieval with psycopg (PostgreSQL) or PyMySQL (MySQL and MariaDB). "
+        "bounded retrieval with psycopg (PostgreSQL), PyMySQL (MySQL and MariaDB), "
+        "or the direct statement protocol (Trino). "
         "It returns up to N rows and sets truncated only after seeing row N+1. Other drivers "
         "raise a capability error before submission. Use distinct column aliases for bounded results. "
         "The row budget leaves scan cost and "

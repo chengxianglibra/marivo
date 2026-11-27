@@ -205,6 +205,7 @@
       "tests/datasource/test_datasource_provider_capabilities.py",
       "tests/datasource/test_datasource_raw_sql.py",
       "tests/datasource/test_datasource_secrets.py",
+      "tests/datasource/test_datasource_trino_bounded_raw_sql.py",
       "tests/datasource/test_driver_audit.py",
       "tests/datasource/test_native_timeouts.py",
       "tests/datasource/test_source_ir.py",

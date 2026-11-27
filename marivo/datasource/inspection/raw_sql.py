@@ -216,11 +216,18 @@ def _raw_sql_diagnostic(
     if backend_type == "trino":
         from requests.exceptions import ConnectionError as HttpConnectionError  # noqa: PLC0415  # Optional Trino transport.
         from requests.exceptions import Timeout as HttpTimeout  # noqa: PLC0415  # Optional Trino transport.
-        from trino.exceptions import TrinoConnectionError, TrinoQueryError  # noqa: PLC0415  # Optional Trino transport.
+        from trino.exceptions import TrinoQueryError  # noqa: PLC0415  # Optional Trino transport.
 
+        connection_errors: tuple[type[Exception], ...] = (ConnectionError,)
+        try:
+            from trino.exceptions import TrinoConnectionError  # noqa: PLC0415  # Added in newer drivers.
+        except ImportError:
+            pass
+        else:
+            connection_errors += (TrinoConnectionError,)
         if isinstance(exc, TrinoQueryError):
             name = exc.error_name
-        elif isinstance(exc, TrinoConnectionError):
+        elif isinstance(exc, connection_errors):
             # Trino wraps every HTTP RequestException in this class, including
             # timeouts and invalid request configuration. Inspect the cause.
             chain = structured_exception_chain(exc)
@@ -345,9 +352,10 @@ def raw_sql(
             Connection acquisition requests separate native 30-second settings.
             This value does not bound the complete call or fetching.
         include_types: Whether to include returned column type labels when available.
-        max_rows: Optional positive row budget. PostgreSQL via psycopg and
-            MySQL or MariaDB via PyMySQL support bounded retrieval. Omit to
-            read the complete result using the ordinary driver path.
+        max_rows: Optional positive row budget. PostgreSQL via psycopg, MySQL
+            or MariaDB via PyMySQL, and Trino via the direct statement protocol
+            support bounded retrieval. Omit to read the complete result using
+            the ordinary driver path.
         project_root: Optional project root for tests and embedded callers.
 
     Returns:
@@ -364,7 +372,7 @@ def raw_sql(
     Constraints:
         Rejects empty reasons, empty SQL and invalid bounds before execution.
         Bounded retrieval reads at most one extra row to detect truncation.
-        DuckDB, Trino and ClickHouse report a capability error for max_rows.
+        DuckDB and ClickHouse report a capability error for max_rows.
         Use distinct SQL aliases for all columns in a bounded result.
         The row budget leaves source scans and per-row memory dependent on the
         submitted query and driver. Use filters, partition predicates, aggregation

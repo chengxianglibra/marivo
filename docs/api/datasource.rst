@@ -192,9 +192,10 @@ Results
 -------
 
 ``md.raw_sql(...)`` returns a terminal ``RawSqlResult`` containing the full
-query result by default. With a positive ``max_rows=N``, PostgreSQL (psycopg)
-and MySQL or MariaDB (PyMySQL) pull at most N+1 rows. The result retains at most
-N, and ``truncated`` is true only when row N+1 was observed. Other drivers
+query result by default. With a positive ``max_rows=N``, PostgreSQL (psycopg),
+MySQL or MariaDB (PyMySQL), and Trino (direct statement protocol) consume at
+most N+1 rows. The result retains at most N, and ``truncated`` is true only
+when row N+1 was observed. Other drivers
 reject a requested bound before submission. Both paths submit the original SQL.
 Bounded results require distinct output column labels.
 ``returned_row_count`` equals ``shape[0]`` and ``len(rows)``. For a truncated

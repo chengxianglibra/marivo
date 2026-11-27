@@ -109,14 +109,11 @@ def test_raw_sql_validates_row_budget_before_selecting_datasource(max_rows: int)
     [
         DuckDBSpec(name="bounded", path=":memory:"),
         ClickHouseSpec(name="bounded", host="fixture.invalid"),
-        TrinoSpec(
-            name="bounded", host="fixture.invalid", catalog="fixture", user=md.env("A5_UNUSED")
-        ),
     ],
-    ids=("duckdb", "clickhouse", "trino"),
+    ids=("duckdb", "clickhouse"),
 )
 def test_raw_sql_rejects_buffered_drivers_before_connection(
-    spec: DuckDBSpec | ClickHouseSpec | TrinoSpec, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    spec: DuckDBSpec | ClickHouseSpec, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     md.register(spec, project_root=tmp_path)
 

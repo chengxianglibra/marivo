@@ -120,10 +120,11 @@ md.raw_sql(
 
 Use read-only SQL and credentials with `md.raw_sql()`. The backend applies its native connection settings and permissions.
 The default reads the complete result. Pass `max_rows=N` with a positive integer
-on PostgreSQL (psycopg), MySQL or MariaDB (PyMySQL) to retain at most N rows. The
+on PostgreSQL (psycopg), MySQL or MariaDB (PyMySQL), or Trino (direct statement
+protocol) to retain at most N rows. The
 driver reads one extra row when available. `result.truncated` is true only if
 that row was observed, so a result with exactly N rows may be complete. Both paths
-submit the original SQL. DuckDB, Trino and ClickHouse reject a requested budget
+submit the original SQL. DuckDB and ClickHouse reject a requested budget
 before connecting. Use distinct column aliases for bounded results. Source scan
 cost and memory depend on the query and row sizes.
 

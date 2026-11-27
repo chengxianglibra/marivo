@@ -17,6 +17,7 @@ from ibis.backends.sql.datatypes import TrinoType
 from ibis.common.exceptions import TableNotFound
 from sqlglot import expressions as sge
 
+from marivo.datasource.engines._trino_bounded import read_bounded_raw_sql
 from marivo.datasource.engines.aggregate_policy import TRINO_AGGREGATES
 from marivo.datasource.engines.base import (
     AuthoringCapabilities,
@@ -778,4 +779,5 @@ PROFILE = EngineProfile(
     translate_strptime_format=python_to_mysql_strptime,
     datetime_decode_policy="local_naive_label",
     native_query_timeout=native_query_timeout,
+    read_bounded_raw_sql=read_bounded_raw_sql,
 )
