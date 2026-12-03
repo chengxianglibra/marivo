@@ -97,11 +97,12 @@ Concurrent creators share the unique-name transaction; a losing creator follows
 the same configuration checks and recovery path. An active writer still rejects
 recovery. `get_or_create` is the sole name-based acquisition entry point.
 
-A Session pins one semantic version. Its first Catalog load runs a strict load of
-the saved domains, requires that version to be registered, and records its ID in
-the `sessions` row once; `session.semantic_version` reads it from the record
-without loading a Catalog, and is None before any Catalog load or when the project
-has no authored files. Every later Catalog load of that Session, including after
+A Session pins one semantic version. A Catalog load runs a strict load of the saved
+domains and, when authored files were executed, requires that version to be
+registered and records its ID in the `sessions` row once. A load with no authored
+files leaves the Session unpinned. `session.semantic_version` reads the record
+without loading a Catalog and is None before a version is pinned. Every later
+Catalog load of a pinned Session, including after
 `resume` or a name-based `get_or_create`, calls `ms.load(version=<pinned>)` and
 never reads workspace files, so later semantic edits take effect only in a new
 Session. A missing or damaged version fails that Catalog load with its structured

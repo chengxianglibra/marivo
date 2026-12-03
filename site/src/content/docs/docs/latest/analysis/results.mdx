@@ -37,9 +37,9 @@ reopened.show()
 rows.to_csv("comparison.csv", index=False)
 ```
 
-A Session pins the semantic version of its first Catalog load. `resume` and
-`get_or_create` reuse that version, so semantic edits made afterwards apply only to
-a new Session. Read it with `session.semantic_version`; reopening a saved Frame
+A Session pins the semantic version when its Catalog load executes authored files.
+An empty project stays unpinned. `resume` and `get_or_create` reuse a pinned
+version, so later semantic edits apply only to a new Session. Read it with `session.semantic_version`; reopening a saved Frame
 does not need the Catalog.
 
 The two absolute changes remain -100 because this reads the saved comparison. Continue with supported Frame operations on `reopened`; call `persist()` on a derived Frame if you want to save another result. Select a supported direct output and call `attribute(by=...)` to read fresh contributions for its saved parent keys. The report keeps the original value in `observed_total`.

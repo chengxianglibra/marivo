@@ -39,11 +39,27 @@ process exit, so frequent reloads in a long-lived process accumulate modules.
 Ordinary dependencies retain Python's import cache; restart Python after changing
 those dependencies or upgrading packages.
 
-When a datasource declaration fails to execute, use `ms.load(allow_partial=True)`
-to browse the definitions that still pass validation. Search pages report
-`scope.complete=False`. Inspect `catalog.load_errors` for the root causes and
-`catalog.excluded_refs` for omitted definitions. Readiness, validation, preview,
-and analysis Sessions require a successful strict load.
+Every successful load has a semantic version. `catalog.version` is a
+`sha256:` ID over the exact datasource and semantic files the load executed and
+its domain filter. Loads with authored files normally register it under
+`.marivo/semantic/versions/`.
+The same files and scope give the same ID in any directory; editing an executed
+file, including a comment-only edit, gives a new one. `models/ontology.py` is not
+part of the version.
+
+A project without authored files creates no version record. If the version store
+cannot be written, the Catalog is still returned with a warning, but a Session
+cannot pin that version until registration succeeds.
+
+List registered versions with `ms.versions().show()` and load one with
+`ms.load(version="v3")` or its full `sha256:` ID. A versioned load uses the stored
+datasource and semantic sources, not current workspace versions of those files,
+and fixes its own domains. Current project credentials still apply; `mo.load()`
+continues to read the current `models/ontology.py`.
+
+Loading is strict. When any datasource or semantic declaration fails,
+`ms.load()` raises `SemanticLoadFailed` with every collected diagnostic and
+returns no Catalog. Fix the reported files, then load again.
 
 ## Domain — owning business scope
 
@@ -107,7 +123,7 @@ def events(raw):
 `.cast("int64")` is also supported when every value fits signed int64. If a reader
 returns Decimal as float, use a reader/source view preserving Decimal values;
 casting the rounded float back cannot restore precision. Help:
-`semantic.entity.define`, `semantic.timestamp`, `analysis.analysis_frame.compute`.
+`semantic.entity.define`, `semantic.timestamp`, `analysis.analysis_frame.persist`.
 
 
 ### Backend builtin functions
@@ -468,7 +484,7 @@ def margin():
     return amount - cost
 
 
-@ms.metric()
+@ms.metric(ai_context=ms.ai_context(aliases=["销售额"]))
 def revenue():
     return amount.sum()
 
@@ -507,7 +523,18 @@ print(catalog.search(kind="entity"))  # Entities and their datasource bindings
 print(catalog.search(kind="metric", domain="sales"))
 print(catalog.search(kind="dimension", entity="sales.orders"))
 print(catalog.search("revenue", kind="metric", limit=5))  # Text search
+print(catalog.search("销售额", kind="metric"))  # Authored alias
 ```
+
+Add business terms with `ms.ai_context(aliases=[...])`. The example models declare `销售额` on the revenue Metric. A complete alias matches after Unicode, whitespace and case normalization. Both lexical and hybrid search retain all matching objects within the filters, ahead of ordinary relevance hits. The match column shows the declared term.
+
+For natural-language queries, use a concise `business_definition` in the language
+people use to search. Include what the object counts or measures and the boundary
+that distinguishes it from similar objects. Give a direct dependency its own
+definition when it supplies a criterion, such as how a successful payment is
+confirmed. In hybrid search, the model input gives the definition and guardrails
+priority, then packs other context such as direct dependencies up to the token
+budget. The full text remains available to lexical search and in the Catalog.
 
 Empty-query browsing lists every filtered definition in the current loaded Catalog scope, ordered by canonical identity, without model calls or text-search candidate-window limits. Filters do not load additional domains or definitions. For browsing, `candidate_count` is the complete filtered count; for text search, it counts the fixed candidate pool, not every possible semantic match.
 

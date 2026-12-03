@@ -1,6 +1,5 @@
 ---
 slug: zh-cn/docs/v0.6/reference/read-service
-
 title: 项目读取服务
 description: 通过绑定项目的服务读取已保存结果和当前语义层定义。
 ---
@@ -18,7 +17,7 @@ reference = saved.ref.to_dict()
 只有已持久化 Frame 具有 `.ref`，获取引用不会计算、保存或重查来源。引用包含
 `schema: "marivo.frame_ref/v2"`、`store_id`、`session_id`、`artifact_id`，均来自
 结果自身。待计算或内存 Frame 需显式 `persist()`；已计算结果保存时不重新查询，
-已保存结果保持既有提交。
+已保存结果无键调用 `persist()` 时沿用原提交。
 
 普通表格使用独立入口：
 
@@ -37,8 +36,8 @@ print(reference.to_dict())
 表格引用包含 `schema: "marivo.dataframe_ref/v2"`、解析后的绝对 `project_root` 和
 `result_id`，位置与身份共同定位一份保存快照。显式保存目录是精确的已有目标目录，
 省略时按项目发现规则解析。保存不创建 Session、Analysis Store、Catalog
-或数据源连接，也不要求 HTTP 服务或可选 API 依赖。每次保存产生新身份；后续修改原表
-不影响快照。引用不含服务地址、凭据、报告身份或生产代码，插件单独保存服务连接。
+或数据源连接，也不要求 HTTP 服务或可选 API 依赖。无键保存每次产生新身份，快照保留
+提交时的值。引用不含服务地址、凭据、报告身份或生产代码，插件单独保存服务连接。
 
 表格必须具有默认无名 RangeIndex、唯一非空字符串列名，列值支持空值、布尔、字符串、
 整数、float32/64、Decimal、日期、时间戳和 duration。业务索引需显式移到列。
@@ -46,6 +45,11 @@ print(reference.to_dict())
 受支持的精确值。`attrs` 不作为语义元数据保存，不推断单位、血缘、时间轴或新鲜度。
 
 ## 在 Python 中读取表格
+
+为一个不可变输出请求分配非空字符串键，用
+`mv.persist_dataframe(table, project_root=root, request_key=key)` 保存。同一项目内并发保存
+时，首个提交成功的快照即为该键的结果。`mv.find_dataframe_reference(key, project_root=root)`
+只读提交元数据。键没有提交时返回 `None`，存储不可读、损坏或已提交的快照缺失时明确报错。
 
 将保存的引用对象或其原始 `to_dict()` 字典传给 `mv.read_dataframe()`；
 也可以使用从 JSON 恢复的引用字典：
@@ -91,14 +95,14 @@ expected/received/location/repair 信息的 `AnalysisError`。缺失或损坏不
 
 ## 启动和连接
 
-安装 `marivo[api]` 获取服务依赖和向量搜索运行时。通过 `secrets.token_urlsafe(32)` 生成令牌，
+安装 `marivo[api]` 获取 HTTP 服务依赖。通过 `secrets.token_urlsafe(32)` 生成令牌，
 保存在部署凭据中，以 `MARIVO_API_TOKEN` 传给服务。Host 负责连接管理和用户权限。
 
 ```sh
 marivo serve --project-root /srv/sales-project --port 0
 ```
 
-Marivo 准备好 Granite 模型文件后开始监听。默认监听 `127.0.0.1:8765`，端口 0 自动分配。
+默认监听 `127.0.0.1:8765`，端口 0 自动分配。
 前台进程输出一行 JSON 就绪信息，包含 host、port、protocol、pid、marivo_version 和
 api_version 2。日志写入 stderr。SIGTERM/SIGINT 停止服务，固定文件重启后仍可读。
 令牌通过修改配置并重启轮换。
@@ -126,14 +130,19 @@ marivo serve --project-root /srv/sales-project --host 0.0.0.0 --port 8765 \
 | `GET /v2/semantic/objects/{id}` | 捕获的语义定义和安全声明位置 |
 | `GET /v2/semantic/objects/{id}/related` | 依赖或反向依赖，必填 relation 参数 |
 | `GET /v2/semantic/objects/{id}/datasource-properties` | 当前 Catalog 快照中允许公开的数据源配置 |
-| `POST /v2/semantic/reload` | 原子重载当前模型，请求体为空 |
+| `POST /v2/semantic/objects/batch` | 按请求顺序返回最多 16 个当前语义定义，缺失项逐项报告 `not_found`；响应上限 1 MiB |
+| `GET /v2/help` | 按重复的 `target` 参数返回最多 12 个实时 Help 页面及其链接目标或候选 |
+| `POST /v2/semantic/reload` | 原子重载当前模型，请求体为空，需重载 token |
 | `GET /v2/sessions` | 已保存 Session，按更新时间倒序 |
 | `GET /v2/sessions/{session_id}/frames` | 已提交 Frame，按提交时间倒序 |
 | `GET /v2/stores/{store_id}/sessions/{session_id}/frames/{artifact_id}` | 精确 AnalysisFrame |
 | `GET /v2/dataframes/{result_id}` | 精确普通表格 |
 
 目录接受 `limit` 1..100，默认 20，以及 `cursor`；后续页保持相同选择和 limit。
-固定读取不接受查询参数，返回完整结果或错误。已有资源的不支持方法返回 405，
+不带查询参数的固定读取返回完整结果或错误。AnalysisFrame 读取还接受 `limit` 1..100 与
+`cursor`，返回 `kind: analysis_frame_page`：元数据相同，包含一页有序行和完整键、
+`total_count`、`has_more`、`next_cursor`，不含 periods。续页使用同一 Frame 和 limit，
+换 Frame 或 limit 返回 `409 invalid_cursor`。发布使用整份读取，预览使用分页。已有资源的不支持方法返回 405，
 未知或已退役路径返回 404。不提供 HTTP v1 别名或重定向。Frame 的 Store 不匹配时返回
 `409 invalid_result_reference`。没有 Analysis Store 的项目仍可提供 DataFrame，Session
 目录为空。
@@ -150,41 +159,30 @@ marivo serve --project-root /srv/sales-project --host 0.0.0.0 --port 8765 \
 
 ## 读取当前语义层定义
 
-服务启动时异步构建 Catalog 快照和向量索引，在新解释器中加载项目的语义定义，无需连接业务数据源。
-`GET /v2/info` 返回 `catalog.loaded` 和 `catalog.loaded_at`，不会触发加载。
+服务启动时在新解释器中异步加载项目的 Catalog，无需连接业务数据源。
+`GET /v2/info` 的 `catalog.search.state` 报告快照就绪状态。
+快照就绪后，`catalog.search.mode` 显示 `lexical` 或 `hybrid`。
 
-省略 `query` 时按规范 ID 的顺序浏览。搜索时传入经 URL 编码的 UTF-8 `query`，
-解码后最多 512 个可打印字符，须含至少一个非空白字符。服务会去掉首尾空格。浏览和
-搜索都支持可选的 `kind` 和 `domain` 筛选。搜索先应用筛选，再按快照中的 ID、路径、
-名称、业务定义和别名进行向量排名。默认返回最多 30 个余弦相似度达到 0.6 的向量候选。
-传入 `query` 时可用 `min_similarity` 指定 0 到 1 之间的门槛。
-符合筛选条件的精确 ID 或路径匹配排在最前，并可超出候选窗口。搜索使用内存中的快照，
-无需读取业务数据源。
+省略 `query` 时按规范 ID 的顺序浏览。搜索时传入经 URL 编码的 UTF-8 `query`。
+解码后最多 512 个可打印字符，须含至少一个非空白字符。服务会去掉首尾空格。
+浏览和搜索都先应用可选的 `kind` 和 `domain` 筛选。精确 ID 或路径排在最前，
+完整声明别名排在其次，然后是普通相关性结果。
 
-默认情况下，`marivo serve` 校验 IBM 固定版本的 Granite 97M 多语言 R2 INT8 ONNX 模型和
-分词器的 SHA-256，并下载缺失或校验失败的文件。不同项目及服务重启后均可复用模型缓存。
-缓存默认位于 `~/.cache/marivo/models`。设置 `XDG_CACHE_HOME` 时，默认改为
-`$XDG_CACHE_HOME/marivo/models`。通过 `MARIVO_VECTOR_MODEL_CACHE_DIR` 可指定其他目录。
-
-离线部署时，通过 `--experimental-granite-model /path/to/model.onnx` 指定导出为 `.onnx`
-或 `.ort` 的本地 Granite INT8 模型，并将 `tokenizer.json` 放在同一目录。缺少运行时依赖或
-无法准备默认模型文件时，服务会在开始监听前退出并给出修复提示。
-
-通过 `/v2/info` 中的 `catalog.search` 查看 `state` 和 `index_build_ms`。重载时按规范 ID
-匹配对象，只编码新增或搜索文本变化的对象，复用其余向量并移除已删除的对象。重载失败时
-保留旧快照。通过 `--experimental-granite-cache-dir /path/to/cache` 持久化行指纹和向量。
-重启时，Marivo 从兼容缓存复用匹配的向量，只编码新增或搜索文本变化的对象，并移除已删除的行。
-所有当前向量都可复用时，编码器在首次文本搜索时加载。
+HTTP 文本搜索沿用 Python `catalog.search()` 的排序规则和项目配置，默认使用词法检索。
+启用混合检索需要配置项目中的 `[semantic.search]` 和 `[semantic.search.relevance]`，
+并在服务环境中安装 `marivo[semantic-search]`，在本地 Hugging Face 缓存中准备固定版本的模型。
+混合检索按需加载模型。文本搜索失败时返回 `422 catalog_search_failed`，
+浏览和详情仍可使用已加载的快照。
 
 浏览和搜索返回相同的对象摘要和分页字段。将 `next_cursor` 作为 `cursor` 传入，
-保持相同查询词、相似度门槛、筛选条件和 `limit`。游标与查询条件或快照不匹配时返回
-`409 invalid_cursor`。此时省略游标，用当前查询条件和快照重新开始。
+保持相同查询词、筛选条件和 `limit`。文本搜索游标还要求搜索配置一致且缓存排名完整。
+游标失效时返回 `409 invalid_cursor`。此时省略游标，用当前查询条件和快照重新开始。
 
 ```sh
 curl -H "Authorization: Bearer $MARIVO_API_TOKEN" \
   'http://127.0.0.1:8765/v2/semantic/objects?kind=metric&domain=sales&limit=20'
 curl -G -H "Authorization: Bearer $MARIVO_API_TOKEN" \
-  --data-urlencode 'query=净收入' --data 'kind=metric' --data 'min_similarity=0.75' \
+  --data-urlencode 'query=净收入' --data 'kind=metric' \
   'http://127.0.0.1:8765/v2/semantic/objects'
 curl -H "Authorization: Bearer $MARIVO_API_TOKEN" \
   'http://127.0.0.1:8765/v2/semantic/objects/metric%3Asales.revenue'
@@ -214,11 +212,37 @@ curl -H "Authorization: Bearer $MARIVO_API_TOKEN" \
 属性与语义对象在同一隔离、有界 Catalog 加载中捕获。快照就绪后读取无需新启进程，
 也不连接数据源；首次加载、原子重载、失败保留旧快照及读取预算沿用 Catalog 规则。
 
-模型修改后，以空请求体调用 `POST /v2/semantic/reload`。独立加载成功后才原子替换快照，
-返回 `loaded_at` 和 `object_count`；失败返回 `catalog_load_failed` 并保留旧快照。
-已有加载进行时返回 `409 catalog_load_in_progress`。重载期间可继续读取旧快照；成功重载
-使旧 Catalog 游标失效。客户端断开后加载继续至加载期限，服务关闭时取消活动 worker。
-响应大小和时间限制也约束 Catalog 加载。重载不改变任何已保存 Frame 或 DataFrame。
+修改定义或搜索配置后，以空请求体调用 `POST /v2/semantic/reload`。独立加载成功后原子替换快照，
+并返回 `loaded_at` 和 `object_count`。失败返回 `catalog_load_failed` 并保留旧快照。
+已有加载进行时返回 `409 catalog_load_in_progress`。重载期间可继续读取旧快照。
+客户端断开后加载继续至加载期限，服务关闭时取消活动 worker。响应大小和时间限制也约束 Catalog 加载。
+已保存的 Frame 和 DataFrame 保持固定。
+
+### 读取与重载 token
+
+`MARIVO_API_TOKEN` 授权所有读取。`POST /v2/semantic/reload` 还需要 `MARIVO_API_RELOAD_TOKEN`，
+这是供管理调用方使用的另一个 Bearer token，它同样可以读取。用读取 token 调用重载返回
+`403 forbidden`。未设置 `MARIVO_API_RELOAD_TOKEN` 时服务照常启动但禁用重载；重载 token
+与读取 token 相同时启动失败。Catalog worker 不继承任何 token。
+
+### 语义版本
+
+`GET /v2/info` 以 `catalog.version` 返回当前 Catalog 的语义版本。Session 摘要和 AnalysisFrame
+读取结果包含所属 Session 固定的 `semantic_version`；版本尚未固定时为 null，
+包括加载 Catalog 时没有执行自定义源文件的情况。
+
+### 批量详情与 Help
+
+`POST /v2/semantic/objects/batch` 接受 `{"ids": [...]}`，包含 1 至 16 个互不相同的
+canonical ID。结果保持请求顺序。命中项的 `object` 与 `GET /v2/semantic/objects/{id}`
+一致；缺失 ID 返回 `{"id", "status": "not_found", "repair"}`，不影响其他项。响应上限为
+1 MiB，`--max-response-mib` 更小时取该值。超限返回 `413 response_too_large`，请减少
+ID 或逐个读取大对象。
+
+`GET /v2/help?target=analysis.quickstart&target=semantic.quickstart` 按请求顺序渲染
+最多 12 个完整 canonical 目标，允许重复。命中项返回与 `marivo.help(target)` 相同的
+页面，以及 canonical 目标、类型和页面链接的精确 Help 目标。未注册或有歧义的目标返回
+状态、说明和已注册候选。Help 不执行示例、不创建 Session，也不读取数据源。
 
 ## 保留与失败
 

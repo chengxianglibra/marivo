@@ -36,10 +36,22 @@ def revenue():
 因此长驻进程频繁重载会累计模块。普通依赖仍使用 Python 导入缓存；修改这些
 依赖或升级包后应重启 Python。
 
-如果 datasource 声明执行失败，可以用 `ms.load(allow_partial=True)` 浏览仍通过
-校验的定义。搜索结果用 `scope.complete=False` 标明范围不完整。通过
-`catalog.load_errors` 查看根因，通过 `catalog.excluded_refs` 查看被排除的定义。
-Readiness、在线校验、预览和分析 Session 要求严格加载成功。
+每次成功加载都有一个语义版本。`catalog.version` 是基于本次实际执行的 datasource
+和语义文件以及 domain 过滤计算的 `sha256:` ID。有自定义源文件时，加载通常会将其登记到
+`.marivo/semantic/versions/`。
+相同文件和加载范围在任何目录得到相同 ID；修改已执行的文件（包括只改注释）会得到新 ID。
+`models/ontology.py` 不计入版本。
+
+没有自定义源文件的项目不会创建版本记录。如果版本存储无法写入，加载仍会返回 Catalog
+并发出警告；登记成功前，Session 无法固定该版本。
+
+用 `ms.versions().show()` 列出已登记版本，用 `ms.load(version="v3")` 或完整 `sha256:` ID
+加载其中一个。按版本加载使用保存的 datasource 和语义源文件，而非工作区中这些文件的当前版本，
+并沿用该版本自己的 domain 范围。当前项目的凭据仍然生效；`mo.load()` 继续读取当前的
+`models/ontology.py`。
+
+加载是严格的。任一 datasource 或语义声明失败时，`ms.load()` 抛出
+`SemanticLoadFailed` 并附带全部诊断，不返回 Catalog。修复报告的文件后重新加载。
 
 ## Domain：所属业务域
 
@@ -99,7 +111,7 @@ def events(raw):
 全部值都在 signed int64 范围内时，也可使用 `.cast("int64")`。如果 reader 把 Decimal
 返回为 float，应改用保留 Decimal 的读取路径或来源视图；将舍入后的 float 转回
 Decimal 无法恢复精度。Help：`semantic.entity.define`、`semantic.timestamp`、
-`analysis.analysis_frame.compute`。
+`analysis.analysis_frame.persist`。
 
 
 ### 后端 builtin 函数
@@ -451,7 +463,7 @@ def margin():
     return amount - cost
 
 
-@ms.metric()
+@ms.metric(ai_context=ms.ai_context(aliases=["销售额"]))
 def revenue():
     return amount.sum()
 
@@ -490,7 +502,15 @@ print(catalog.search(kind="entity"))  # Entities and their datasource bindings
 print(catalog.search(kind="metric", domain="sales"))
 print(catalog.search(kind="dimension", entity="sales.orders"))
 print(catalog.search("revenue", kind="metric", limit=5))  # Text search
+print(catalog.search("销售额", kind="metric"))  # Authored alias
 ```
+
+用 `ms.ai_context(aliases=[...])` 声明业务叫法。示例模型在收入指标上声明了 `销售额`。完整别名在 Unicode、空白和大小写归一化后匹配。词法和混合搜索都会保留筛选范围内的全部完整别名命中，并排在普通相关性候选前。结果的 match 列显示命中的别名。
+
+针对自然语言问法，用用户实际使用的语言简明编写 `business_definition`。说明对象
+衡量的内容，以及它与相邻对象的口径差异。如果直接依赖提供了具体判定条件，例如
+如何确认付款成功，就在该依赖自己的定义中记录。混合检索优先把业务定义和使用约束
+放入模型输入，再按 token 预算装入直接依赖等上下文。词法检索和 Catalog 定义保留全文。
 
 空查询浏览会按规范身份排序，列出当前 Catalog 已加载范围内所有符合筛选条件的定义，不调用模型，也不受文本搜索候选窗口限制。筛选不会额外加载领域或定义。浏览时，`candidate_count` 是筛选后的完整数量；文本搜索时，它只表示固定候选池大小，不表示所有可能的语义匹配数量。
 

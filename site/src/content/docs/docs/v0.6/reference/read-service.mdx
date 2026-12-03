@@ -1,6 +1,5 @@
 ---
 slug: docs/v0.6/reference/read-service
-
 title: Project read service
 description: Read saved results and current semantic definitions through a project-bound service.
 ---
@@ -23,7 +22,7 @@ Only stored Frames have a `ref`; reading it never computes or saves a result.
 The reference contains `schema: "marivo.frame_ref/v2"`, `store_id`, `session_id`
 and `artifact_id`, all captured from the saved Frame. Pending or memory Frames
 require explicit `persist()`. An already computed Frame is saved without rereading
-sources; an already stored Frame retains its existing commit.
+sources; a stored Frame passed to `persist()` without a key retains its existing commit.
 
 Plain tables have an independent public entry point:
 
@@ -43,8 +42,8 @@ The DataFrame reference contains `schema: "marivo.dataframe_ref/v2"`, the resolv
 absolute `project_root` and `result_id`. Together they locate one saved snapshot.
 The explicit save root is the exact existing directory; omission uses normal
 project discovery. Saving needs no Session, Analysis Store, Catalog,
-source connection, running HTTP service or optional API dependencies. Every call
-creates a new fixed identity. Later edits to the original table do not affect it.
+source connection, running HTTP service or optional API dependencies. Each call
+without a request key creates a new fixed identity. The snapshot preserves its saved values.
 Neither reference includes URLs, credentials, a report identity or producer code.
 Keep the service connection separately in the consuming application.
 
@@ -57,6 +56,13 @@ are retained. `attrs` is not saved as semantic metadata. Plain tables do not gai
 inferred units, lineage, axes, periods or source freshness.
 
 ## Read a table in Python
+
+For recoverable publication, give one immutable request a nonempty string key
+and call `mv.persist_dataframe(table, project_root=root, request_key=key)`.
+Competing saves in the same project return its first committed reference.
+`mv.find_dataframe_reference(key, project_root=root)` reads commit metadata only
+and returns `None` when the key has no commit. It raises for inaccessible or
+corrupt state, including a committed receipt whose snapshot is missing.
 
 Pass the saved reference object or its original `to_dict()` dictionary, including
 one recovered from JSON, to `mv.read_dataframe()`:
@@ -109,7 +115,7 @@ not business freshness.
 
 ## Start and connect
 
-Install `marivo[api]` for the service and its vector search runtime. Generate a
+Install `marivo[api]` for the HTTP service. Generate a
 token once with `secrets.token_urlsafe(32)`, store it in deployment credentials,
 and set `MARIVO_API_TOKEN` in the service environment. The host owns connection
 management and user authorization.
@@ -118,8 +124,7 @@ management and user authorization.
 marivo serve --project-root /srv/sales-project --port 0
 ```
 
-Marivo prepares the Granite model files before starting the listener. The
-default listener is `127.0.0.1:8765`. Port 0 selects an available port. The
+The default listener is `127.0.0.1:8765`. Port 0 selects an available port. The
 foreground process emits one JSON readiness line with host, port, protocol, pid,
 marivo_version and api_version 2. Logs go to stderr. SIGTERM/SIGINT stop it;
 fixed files remain available after restart. Token rotation uses configuration and
@@ -150,15 +155,21 @@ Origins receive CORS headers on errors too. Server-to-server requests need no Or
 | `GET /v2/semantic/objects/{id}` | Captured semantic definition and safe provenance |
 | `GET /v2/semantic/objects/{id}/related` | Dependencies or dependents; required relation parameter |
 | `GET /v2/semantic/objects/{id}/datasource-properties` | Approved datasource configuration from the current Catalog snapshot |
-| `POST /v2/semantic/reload` | Atomically reload current models; empty body |
+| `POST /v2/semantic/objects/batch` | Up to 16 current semantic definitions in request order, with per-item `not_found`; 1 MiB response limit |
+| `GET /v2/help` | Up to 12 live Help pages for repeated `target` parameters, with linked targets or candidates |
+| `POST /v2/semantic/reload` | Atomically reload current models; empty body; reload token |
 | `GET /v2/sessions` | Saved Sessions, newest updated first |
 | `GET /v2/sessions/{session_id}/frames` | Committed Frames, newest committed first |
 | `GET /v2/stores/{store_id}/sessions/{session_id}/frames/{artifact_id}` | Exact AnalysisFrame result |
 | `GET /v2/dataframes/{result_id}` | Exact plain-table result |
 
 Directories accept `limit` 1..100 (default 20) and `cursor`. Continue with the
-same selection/limit. Fixed reads accept no query parameters and return the
-complete saved result or an error. Other methods on these resources return 405;
+same selection/limit. Fixed reads without query parameters return the complete
+saved result or an error. An AnalysisFrame read also accepts `limit` 1..100 and
+`cursor`: it returns `kind: analysis_frame_page` with the same metadata, one ordered
+page of rows and complete keys, `total_count`, `has_more` and `next_cursor`, and no
+periods. Continue with the same Frame and limit; another Frame or limit returns
+`409 invalid_cursor`. Publish with the complete read and preview with pages. Other methods on these resources return 405;
 unknown and retired routes return 404. There are no HTTP v1 aliases or redirects.
 A Frame's Store must match the path identity or the read returns
 `409 invalid_result_reference`. A project without an Analysis Store can still
@@ -179,51 +190,37 @@ a zero-column single row uses `rows: [[]]`.
 
 ## Read current semantic definitions
 
-The service loads the bound project's semantic definitions in a fresh interpreter
-without connecting to business sources. It prewarms the Catalog snapshot and
-vector index asynchronously at startup. `GET /v2/info` reports `catalog.loaded`
-and `catalog.loaded_at` without triggering a load.
+The service loads the bound project's Catalog asynchronously in a fresh
+interpreter without connecting to business sources. `GET /v2/info` reports
+snapshot readiness in `catalog.search.state` and the captured search mode
+(`lexical` or `hybrid`) in `catalog.search.mode` once ready.
 
 Omit `query` to browse in canonical ID order. To search, send a URL-encoded UTF-8
-`query` containing at most 512 decoded printable characters and at least one
+`query` with at most 512 decoded printable characters and at least one
 non-whitespace character. Leading and trailing spaces are trimmed. Browsing and
-search accept optional `kind` and `domain` filters. Search applies them to the current
-snapshot before vector ranking its IDs, paths, names, business definitions and aliases.
-Search returns up to 30 vector candidates with cosine similarity at or above 0.6
-by default. With `query`, set `min_similarity` to a number from 0 through 1 to use
-a different cutoff.
-Exact ID or path matches within the filters come first, including outside that
-window. Search uses captured metadata in memory without datasource reads.
+search both apply optional `kind` and `domain` filters first. Exact canonical IDs
+and paths rank first, followed by complete declared aliases and then ordinary
+relevance hits.
 
-By default, `marivo serve` verifies IBM's pinned Granite 97M multilingual R2 INT8
-ONNX model and tokenizer against their SHA-256 checksums and downloads missing
-or invalid files. Projects and restarts share the model cache. The root defaults
-to `~/.cache/marivo/models`, or `$XDG_CACHE_HOME/marivo/models` when set. Set
-`MARIVO_VECTOR_MODEL_CACHE_DIR` to use a different root.
-
-For offline provisioning, use `--experimental-granite-model /path/to/model.onnx`
-with a local Granite INT8 export and a sibling `tokenizer.json`. The local option
-accepts `.onnx` and `.ort` files. Marivo exits before listener readiness if runtime
-dependencies are missing or it cannot prepare the managed files.
-
-Check `catalog.search` in `/v2/info` for state and `index_build_ms`. Reload matches
-canonical object IDs in the fresh Catalog. It encodes new or changed search text,
-reuses unchanged vectors, and drops removed objects. A failed reload preserves the
-previous snapshot. `--experimental-granite-cache-dir /path/to/cache` persists row
-fingerprints and vectors. On restart with a compatible cache, Marivo reuses matching
-rows, encodes new or changed text, and drops removed rows. If every current row is
-reusable, the first text search initializes the encoder.
+HTTP text search uses the same ranking and project settings as Python
+`catalog.search()`. The default is lexical. To enable hybrid search, configure
+`[semantic.search]` and `[semantic.search.relevance]`, install
+`marivo[semantic-search]` and prepare the pinned models in the service
+environment's local Hugging Face cache. Hybrid search loads models on demand.
+A text search failure returns `422 catalog_search_failed`. Browse and detail
+requests can still use the snapshot.
 
 Browse and search return the same object summaries and pagination fields. Pass
-`next_cursor` as `cursor` with the same query, similarity cutoff, filters and limit.
-A cursor from a different selection or snapshot returns `409 invalid_cursor`.
+`next_cursor` as `cursor` with the same query, filters and limit.
+A cursor from a different selection or changed snapshot returns `409 invalid_cursor`.
+A text cursor also requires the same search configuration and intact cached ranking.
 Start a new request without a cursor to use the current selection and snapshot.
 
 ```sh
 curl -H "Authorization: Bearer $MARIVO_API_TOKEN" \
   'http://127.0.0.1:8765/v2/semantic/objects?kind=metric&domain=sales&limit=20'
 curl -G -H "Authorization: Bearer $MARIVO_API_TOKEN" \
-  --data-urlencode 'query=net revenue' --data 'kind=metric' --data 'min_similarity=0.75' \
+  --data-urlencode 'query=net revenue' --data 'kind=metric' \
   'http://127.0.0.1:8765/v2/semantic/objects'
 curl -H "Authorization: Bearer $MARIVO_API_TOKEN" \
   'http://127.0.0.1:8765/v2/semantic/objects/metric%3Asales.revenue'
@@ -262,14 +259,47 @@ objects. Warm requests read the immutable snapshot without starting a new proces
 connecting to the datasource. The existing first-load, atomic reload, failed-reload
 retention and response/worker budgets apply equally to this endpoint.
 
-After model edits, send an empty body to `POST /v2/semantic/reload`. The isolated
-load atomically replaces the snapshot only on success, returning `loaded_at` and
-`object_count`. Failure returns `catalog_load_failed` and retains the previous
-snapshot; an active load returns `409 catalog_load_in_progress`. Existing readers
-may continue using the old snapshot during reload. Successful reload invalidates
-old Catalog cursors. Loads continue after a client disconnect until the load
-deadline; shutdown cancels an active worker. Response size and time limits also
-bound Catalog loading. Reload never changes saved Frames or DataFrames.
+After editing definitions or search settings, send an empty body to
+`POST /v2/semantic/reload`. A successful isolated load atomically replaces the
+snapshot and returns `loaded_at` and `object_count`. Failure returns
+`catalog_load_failed` and retains the previous snapshot. An active load returns
+`409 catalog_load_in_progress`. Existing readers may continue using the old
+snapshot during reload. Loads continue after a client disconnect until the load
+deadline. Shutdown cancels an active worker. Response size and time limits also
+bound Catalog loading. Reload leaves saved Frames and DataFrames intact.
+
+### Read and reload tokens
+
+`MARIVO_API_TOKEN` authorizes every read. `POST /v2/semantic/reload` additionally
+requires `MARIVO_API_RELOAD_TOKEN`, a different Bearer token for administrative
+callers; the reload token can also read. A read token on reload returns
+`403 forbidden`. Without `MARIVO_API_RELOAD_TOKEN` the service starts with reload
+disabled, and a reload token equal to the read token is rejected at startup. The
+Catalog worker inherits neither token.
+
+### Semantic versions
+
+`GET /v2/info` reports the current Catalog's semantic version as
+`catalog.version`. Session summaries and AnalysisFrame reads include the owning
+Session's pinned `semantic_version`, or null before a version is pinned, including
+when a Catalog load executes no authored files.
+
+### Batch details and Help
+
+`POST /v2/semantic/objects/batch` accepts `{"ids": [...]}` with 1 through 16
+distinct canonical IDs. Items keep request order. A found item carries the same
+object as `GET /v2/semantic/objects/{id}`; an absent ID returns
+`{"id", "status": "not_found", "repair"}` without failing the other items.
+The response is limited to 1 MiB, or to `--max-response-mib` when it is smaller.
+A larger response returns `413 response_too_large`; request fewer IDs or read
+large objects individually.
+
+`GET /v2/help?target=analysis.quickstart&target=semantic.quickstart` renders up
+to 12 complete canonical targets in request order, including repeats. A found
+item returns the same page as `marivo.help(target)` with its canonical target,
+kind and the exact Help targets it links. An unregistered or ambiguous target
+returns its status, message and registered candidates. Help does not execute
+examples, create Sessions or read sources.
 
 ## Ownership, retention and failures
 

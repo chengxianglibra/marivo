@@ -279,8 +279,8 @@ Catalog worker inherits neither token.
 The Catalog snapshot key is its semantic version ID, so reloading unchanged
 sources keeps the same key. `GET /v2/info` reports it as `catalog.version`
 (null before the first load). Session summaries and AnalysisFrame reads, complete
-or paged, include the owning Session's pinned `semantic_version`, or null when
-that Session never loaded a Catalog.
+or paged, include the owning Session's pinned `semantic_version`, or null before
+the Session pins a version, including when it loads no authored files.
 
 ### Batch details and Help
 

@@ -192,9 +192,11 @@ Keep method changes separate from data refresh. When correcting an operation or
 its parameters, reuse still-valid completed inputs and preserve unaffected work.
 Reevaluate sources only for a concrete need for new facts, not to recreate values
 already available in a retained Frame. Check that retained inputs still fit the
-question's scope, grain and freshness requirements. A new source question needs
-explicit governed inputs; saved results do not restore their executable declarations.
-Logical construction alone does not establish that business rows were read.
+question's scope, grain and freshness requirements. A new source question generally
+needs explicit governed inputs. An eligible saved Frame can retain observations for
+explicit attribution after reopening; that request can read fresh source values under
+the Session's pinned semantic version. Logical construction alone does not establish
+that business rows were read.
 
 ### Read the result and update the answer
 
@@ -279,10 +281,12 @@ provisional results separate from canonical Frame results.
 ### Evidence continuity
 
 Use one question-scoped Session and retain its exact identity and the identities
-of saved Frames needed across rounds. A Session pins the semantic version of its
-first Catalog load; resume and `get_or_create` reuse that version and never see
-later workspace edits. Start a new Session when the question needs new semantics;
-its Frames cannot be compared with the old Session's. Keep these available to subsequent execution;
+of saved Frames needed across rounds. A Session pins the semantic version when its
+Catalog load executes authored files; an empty project stays unpinned, and an
+unregistered version cannot be pinned. Resume and `get_or_create` reuse a pinned
+version and do not see later semantic edits. Start a new Session when the question
+needs new semantics; its Frames cannot be compared with the old Session's. Keep
+these available to subsequent execution;
 a description of earlier results or an implicit latest result is insufficient.
 Use the existing Store and public recovery surface for saved data.
 

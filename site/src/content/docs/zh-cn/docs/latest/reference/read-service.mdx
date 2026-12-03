@@ -227,7 +227,8 @@ curl -H "Authorization: Bearer $MARIVO_API_TOKEN" \
 ### 语义版本
 
 `GET /v2/info` 以 `catalog.version` 返回当前 Catalog 的语义版本。Session 摘要和 AnalysisFrame
-读取结果包含所属 Session 固定的 `semantic_version`，该 Session 从未加载 Catalog 时为 null。
+读取结果包含所属 Session 固定的 `semantic_version`；版本尚未固定时为 null，
+包括加载 Catalog 时没有执行自定义源文件的情况。
 
 ### 批量详情与 Help
 

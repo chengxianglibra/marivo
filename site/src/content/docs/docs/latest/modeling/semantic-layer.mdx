@@ -40,13 +40,21 @@ those dependencies or upgrading packages.
 
 Every successful load has a semantic version. `catalog.version` is a
 `sha256:` ID over the exact datasource and semantic files the load executed and
-its domain filter, and the load records it under `.marivo/semantic/versions/`.
-The same files give the same ID in any directory; any edit, including a comment,
-gives a new one. `models/ontology.py` is not part of the version.
+its domain filter. Loads with authored files normally register it under
+`.marivo/semantic/versions/`.
+The same files and scope give the same ID in any directory; editing an executed
+file, including a comment-only edit, gives a new one. `models/ontology.py` is not
+part of the version.
+
+A project without authored files creates no version record. If the version store
+cannot be written, the Catalog is still returned with a warning, but a Session
+cannot pin that version until registration succeeds.
 
 List registered versions with `ms.versions().show()` and load one with
 `ms.load(version="v3")` or its full `sha256:` ID. A versioned load uses the stored
-files, never the current workspace, and fixes its own domains.
+datasource and semantic sources, not current workspace versions of those files,
+and fixes its own domains. Current project credentials still apply; `mo.load()`
+continues to read the current `models/ontology.py`.
 
 Loading is strict. When any datasource or semantic declaration fails,
 `ms.load()` raises `SemanticLoadFailed` with every collected diagnostic and

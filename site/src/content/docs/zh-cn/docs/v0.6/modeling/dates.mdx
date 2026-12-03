@@ -19,6 +19,7 @@ Time dimension 声明观察、窗口和日历使用的时间角色。将普通 D
 | `column` | 是 | — | Entity 来源暴露的物理列名，可以与语义名称不同。 |
 | `sample_interval` | 否 | `None` | 规范的正数日内采样间隔 `(count, "minute" 或 "hour")`，时长小于一天且能整除一个标准日，并且来源编码可表达该间隔；DATE 字段不能提供日内样本。 |
 | `parse` | 否 | `None` | 来源编码解析器；`None` 使用原生时间类型，编码字符串或整数须显式解析。 |
+| `derived_from` | 否 | `None` | 同一 Entity 的源时间戳。本字段按自身的有效时区记录该时间戳所在的日或小时。 |
 
 
 
@@ -41,7 +42,7 @@ order_date = ms.time_dimension_column(
 
 ## 派生时间字段：`ms.time_dimension`
 
-当时间字段是 Entity 表达式时，使用 `@ms.time_dimension`。它接受上文介绍的 `entity`、`parse` 和 `sample_interval` 参数。默认使用函数名，也可通过 `name=` 指定名称。
+当时间字段是 Entity 表达式时，使用 `@ms.time_dimension`。它与 `ms.time_dimension_column` 一样接受 `entity`、`parse`、`sample_interval` 和 `derived_from`。默认使用函数名，也可通过 `name=` 指定名称。
 
 ## 原生时间戳：`ms.timestamp`
 
@@ -58,6 +59,20 @@ created_at = ms.time_dimension_column(
 ```
 
 此示例假定来源是上海本地的无时区时间戳。已有时区的来源值已标识一个时刻，因此省略解析器时区。解析只作用于 TimeDimension 投影，不会改写 Entity 主键。单独的无时区本地时钟无法区分回拨时重复时刻对应的两个瞬间；若这一区分重要，应保留带偏移量或 UTC 的来源值，或使用其他身份字段。
+
+## 按源时间戳声明日或小时
+
+```python
+log_date = ms.time_dimension_column(
+    name="log_date", entity=orders, column="log_date",
+    parse=ms.strptime("%Y%m%d", timezone="Asia/Shanghai"),
+    derived_from=created_at,
+)
+```
+
+当字段的非空值直接记录同一行时间戳在目标时区下的日或小时，使用 `derived_from`。目标支持原生 DATE、有序日/小时编码以及 `ms.hour_prefix(business_date)`。入库日期等独立产生的时间字段应独立建模。
+
+对 `created_at` 的必选有界区间，Marivo 保留精确时间戳谓词，并可按区间覆盖的日期附加 `log_date` 范围。上开界恰为午夜时，下一天不会纳入范围。派生日期为空的行仍有资格通过筛选，读源记录保留原业务时段。实际裁剪取决于后端执行计划。
 
 ## 日期与时间编码：`ms.strptime`
 
@@ -115,7 +130,7 @@ import marivo.analysis as mv
 partition_counts = session.observe(
     {"count": entity.count(time=partition_hour)},
     by=(scope.by(mv.grain("hour")),),
-).compute()
+).persist()
 ```
 
 其他指标显式改绑时钟时，应保留原归约、过滤条件与公式分支。NULL 小时不归属任何

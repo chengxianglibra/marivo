@@ -141,10 +141,11 @@ class Session:
 
     @property
     def semantic_version(self) -> str | None:
-        """Return the semantic version pinned by this Session's first Catalog load.
+        """Return the semantic version pinned by this Session's Catalog load.
 
         Returns:
-            The ``sha256:`` version ID, or None before any Catalog load.
+            The ``sha256:`` version ID, or None before a version is pinned,
+            including when the project has no authored files.
 
         Example:
             ``session.semantic_version``.

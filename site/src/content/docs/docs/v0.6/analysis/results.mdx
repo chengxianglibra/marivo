@@ -4,7 +4,7 @@ title: Results and method facts
 description: Save result identifiers, discover committed Frames, reopen data, and inspect evidence.
 ---
 
-Run the [analysis DSL example](/docs/v0.6/analysis/dsl/#complete-example-and-shared-inputs), which persists its comparison as `saved`. Use `compute()` for a completed Frame you will keep in the same Python process. Persist the result when you need to reopen it in another process.
+Run the [analysis DSL example](/docs/v0.6/analysis/dsl/#complete-example-and-shared-inputs), which persists its comparison as `saved`. Persist a result once, then reopen it in another process with `session.persisted_frame(artifact_id)`.
 
 ## Read a report over HTTP
 
@@ -32,15 +32,20 @@ import marivo.analysis as mv
 session_id, frame_id = sys.argv[1:]
 session = mv.session.resume(session_id)
 reopened = session.persisted_frame(frame_id)
-rows = reopened.to_pandas()
+rows = reopened.read_page().to_pandas()
 assert rows["reference.absolute.revenue"].tolist() == [-100, -100]
 reopened.show()
 rows.to_csv("comparison.csv", index=False)
 ```
 
-The two absolute changes remain -100 because this reads the saved comparison. Continue with supported Frame operations on `reopened`; call `persist()` on a derived Frame if you want to save another result. To use fresh source values, build and run an explicit source observation with the required definitions.
+A Session pins the semantic version when its Catalog load executes authored files.
+An empty project stays unpinned. `resume` and `get_or_create` reuse a pinned
+version, so later semantic edits apply only to a new Session. Read it with `session.semantic_version`; reopening a saved Frame
+does not need the Catalog.
 
-`to_pandas()` returns an isolated flat table with readable coordinate and value names and separate presence columns. CSV is useful for sharing values but does not preserve typed analysis metadata or frozen time interpretation; keep the Frame for typed analysis. Check units and keys before joining exported tables.
+The two absolute changes remain -100 because this reads the saved comparison. Continue with supported Frame operations on `reopened`; call `persist()` on a derived Frame if you want to save another result. Select a supported direct output and call `attribute(by=...)` to read fresh contributions for its saved parent keys. The report keeps the original value in `observed_total`.
+
+`read_page(...).to_pandas()` returns an isolated flat table with readable coordinate and value names and separate presence columns. CSV is useful for sharing values but does not preserve typed analysis metadata or frozen time interpretation; keep the Frame for typed analysis. Check units and keys before joining exported tables.
 
 Memory operations reuse established complete-key uniqueness without repeatedly
 auditing rows. Saving still checks the actual output independently. Reopening
@@ -74,21 +79,43 @@ print(saved.description)
 `description` is optional and defaults to `None`; text is saved unchanged in the
 same atomic commit. Missing descriptions are shown explicitly. They are caller
 claims, not verification of business meaning. A saved Frame retains its
-immutable description on repeated `persist()` calls; passing a different
-non-None description fails. A new commit requires a new explicit description.
+immutable description on repeated `persist()` calls without a request key;
+passing a different non-None description fails. Each new commit can carry its
+own optional description.
 
 Discovery reads only current-generation Session metadata, without result files,
-models or sources. Recover the Session before checking an uncertain publication
-outcome. Continue with `session.persisted_frames(limit=20, cursor=page.next_cursor)`
+models or sources. For an uncertain unkeyed publication, recover the Session
+before checking the directory. Continue with `session.persisted_frames(limit=20, cursor=page.next_cursor)`
 when `page.has_more` is true; retain the same limit. Limits are 1..100. Pages do
 not freeze concurrent history; start from the first page to discover new commits.
 Older generations remain independent and require a compatible environment.
 
+## Recover a keyed Frame publication
+
+Bind a nonempty string to one immutable output request and retain its key and
+Session ID before dispatch. Save via `frame.persist(request_key=request_key)`.
+The first commit wins within the owning Store and Session. Use a fresh key for a
+new commit, including when publishing the captured values of a stored Frame.
+
+```python
+reference = mv.session.find_frame_reference(session_id, request_key)
+if reference is not None:
+    session = mv.session.resume(reference.session_id)
+    saved = session.persisted_frame(reference.artifact_id)
+```
+
+Lookup reads commit metadata with no writer lock, recovery or source access.
+`None` means the key has no commit in the selected Session. Storage or Session
+errors are reported separately. For a pandas table, use
+[`mv.find_dataframe_reference`](/docs/v0.6/reference/read-service/#read-a-table-in-python).
+
 ## Read evidence in context
 
-An `AnalysisFrame` may be a pending expression, completed in-memory data, or a saved result. `compute()` returns a completed Frame in memory; `persist()` saves the completed result. `show()` displays pending metadata or all fixed data using pandas formatting, without evaluation. Pandas formatting can raise `OverflowError` for composite temporal coordinates outside Python's date range. `to_pandas()` evaluates pending inputs once per call and exports a complete isolated table, without mutating the Frame, caching results or saving them. Repeated exports of a pending source expression can read changed data; retain `compute()`'s returned Frame when several views must share the same values. Memory and saved Frames export their existing data without source reads. `schema` and `repr()` also remain non-evaluating.
+An `AnalysisFrame` may be a pending expression, completed in-memory data, or a saved result. `persist()` evaluates pending inputs once and saves the result. `show()` displays pending metadata or all fixed data using pandas formatting, without evaluation. Pandas formatting can raise `OverflowError` for composite temporal coordinates outside Python's date range. Read saved data with `read_page()`; several views derived from one persisted Frame share its values without further source reads. `schema` and `repr()` also remain non-evaluating.
 
 On a saved Frame, `session_id` and `artifact_id` identify the committed result. `show()` displays evaluation/commit times, actual-read summaries and all fixed rows without reading method payloads. `source_reads` exposes actual source reads consumed by this result; supported contribution analyses retain original explanations in `method_facts`. Pending and memory Frames require explicit `persist()` before source_reads access; the property never executes or saves a result.
+
+Before materializing an output, call `mv.required_datasources(frame)` for the declared datasource IDs. The lookup opens no source connections and resolves no credentials. Fixed derivations yield an empty set. Explicit attribution can require fresh reads. Follow the `AnalysisError` repair for unresolved dependencies or missing JSON request parameters before dispatch. See `analysis.required_datasources` in Live Help.
 
 ```python
 saved = pending.persist()
@@ -220,7 +247,7 @@ excluding other-side-only rows through presence. Arithmetic drops the direct con
 Paired input names are snapshots, not references to columns in the coefficient
 result. Derived inputs provide origins without reconstructing a formula; name an
 expression with select first when a specific title is needed. Equal origins do not
-prove equal expressions. These facts survive compute, persist and independent
+prove equal expressions. These facts survive persist and independent
 recovery without accessing the original inputs or Catalog. They do not make shares
 or current-row statistics valid attribute targets.
 

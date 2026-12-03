@@ -41,8 +41,8 @@ reopened.show()
 rows.to_csv("comparison.csv", index=False)
 ```
 
-Session 固定其首次加载 Catalog 时的语义版本。`resume` 和 `get_or_create` 沿用该版本，
-之后的语义修改只在新 Session 中生效。用 `session.semantic_version` 读取该版本；重开已保存的
+Session 在加载 Catalog 执行自定义源文件时固定语义版本；空项目保持未固定状态。
+`resume` 和 `get_or_create` 沿用已固定的版本，之后的语义修改只在新 Session 中生效。用 `session.semantic_version` 读取该版本；重开已保存的
 Frame 不需要 Catalog。
 
 两个绝对变化仍为 -100，因为这里读取的是保存的比较结果。可以继续对 `reopened` 执行支持的 Frame 运算；若要保存派生结果，对派生 Frame 显式调用 `persist()`。选出受支持的直接输出后，可调用 `attribute(by=...)`，为保存的父键重新读取细分贡献。报告通过 `observed_total` 保留原观察值。

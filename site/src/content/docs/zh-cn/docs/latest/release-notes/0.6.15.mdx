@@ -1,0 +1,27 @@
+---
+slug: zh-cn/docs/latest/release-notes/0.6.15
+title: Marivo 0.6.15
+description: Marivo 0.6.15 版本说明。
+---
+
+发布于 2026 年 12 月 3 日。Marivo 0.6.15 引入语义版本、可恢复的结果发布和统一的 Catalog 搜索。
+
+## 亮点
+
+- 成功的严格语义加载会将实际执行的模型源文件捕获为项目版本。可通过 `ms.versions()` 列出已登记版本，通过 `ms.load(version=...)` 重新加载。Session 加载 Catalog 执行自定义源文件时会固定其版本，并在恢复时使用；未登记的版本须先登记才能固定。详见[语义建模](/zh-cn/docs/latest/modeling/semantic-layer/)。
+- 为 `frame.persist()` 或 `mv.persist_dataframe()` 提供 `request_key`，可在响应丢失后找回首次成功提交的结果引用。保存的 Frame 也可保留观测信息，以便重新打开后显式执行归因。详见[分析结果](/zh-cn/docs/latest/analysis/results/)。
+- Python 与 HTTP 的 Catalog 搜索共用排序和配置。精确 ID 和路径排在最前，之后是完整的声明别名。默认使用词法搜索，也可在项目中配置混合搜索。详见[项目读取服务](/zh-cn/docs/latest/reference/read-service/)。
+- 读取服务支持批量获取语义定义、读取实时 Help 页面，以及分页读取已保存的 AnalysisFrame。
+- `md.raw_sql(..., max_rows=N)` 可在 PostgreSQL 的 psycopg、MySQL 和 MariaDB 的 PyMySQL，以及 Trino 上限制客户端结果读取量，并报告是否发现额外一行。DuckDB 和 ClickHouse 不支持此有界读取。详见[后端限制](/zh-cn/docs/latest/reference/backends-and-limits/)。
+
+## 变更
+
+- 语义加载始终严格执行：`ms.load()` 不再接受 `allow_partial`，声明错误会阻止返回 Catalog。
+- `POST /v2/semantic/reload` 需要独立的 `MARIVO_API_RELOAD_TOKEN`；未配置时重载功能关闭，读取令牌不能重载 Catalog。
+- HTTP 搜索参数 `min_similarity` 和独立的 Granite 服务选项已移除。混合搜索的相关性应在项目中配置；筛选条件或快照变化后须重新开始分页搜索。
+- 时间维度可声明 `derived_from`，在符合条件时为时间戳谓词附加按天或小时的分区限制。详见[时间建模](/zh-cn/docs/latest/modeling/dates/)。
+- Help 和示例优先介绍使用 `persist()` 与 `read_page()` 保存并读取结果；现有的 `compute()` 和 `to_pandas()` API 仍可使用。
+
+## 文档
+
+- 更新中英文指南，涵盖语义版本、已保存结果、数据源限制和读取服务。

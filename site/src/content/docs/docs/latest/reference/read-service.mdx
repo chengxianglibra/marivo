@@ -280,7 +280,8 @@ Catalog worker inherits neither token.
 
 `GET /v2/info` reports the current Catalog's semantic version as
 `catalog.version`. Session summaries and AnalysisFrame reads include the owning
-Session's pinned `semantic_version`, or null when it never loaded a Catalog.
+Session's pinned `semantic_version`, or null before a version is pinned, including
+when a Catalog load executes no authored files.
 
 ### Batch details and Help
 

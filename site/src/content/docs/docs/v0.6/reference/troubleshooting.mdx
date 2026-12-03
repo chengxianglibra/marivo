@@ -19,7 +19,7 @@ Start with the symptom. Keep the full error and check the same interpreter and p
 | A semantic model fails to load or readiness is blocked | Error location, referenced definition and selected dependency scope | Use the `semantic.load` Help target for project assembly or `semantic.readiness` for the requested analysis dependencies; repair the reported definition or dependency. |
 | An analysis method rejects an input | Error's expected/received values, location and repair | Follow its Help target. For a `Column` or axis error, reacquire the handle from the Frame used by the operation. |
 | A comparison or value is unexpected | Time range, baseline correspondence, row presence and null values | Inspect the compared inputs and result before changing the match or missing-value policy; an absent row or null is not automatically zero. |
-| Attribution is unavailable after reopening a saved Frame | Whether the Frame retains its source declaration | Reopened Frames contain fixed data and saved method facts, not executable source declarations. Build an explicit source input for a new attribution read. |
+| Attribution is unavailable after reopening a saved Frame | Whether the selected output has a saved observation and the pinned semantic version is available | Select a supported direct Metric or comparison output. Restore the pinned semantic version if the diagnostic identifies it. Build an explicit source observation when needed. |
 | A saved Session or Frame cannot be opened | Selected project root, exact Session and Artifact IDs, and Marivo version | Preserve `.marivo/`; resume the exact Session and reopen the exact saved Frame. Use a compatible Marivo version to read data from an older Store generation. |
 
 A datasource connectivity test opens a live connection and may cache validated environment credentials. Run it only when you intend to verify that source.
@@ -86,7 +86,7 @@ Choose the topic that answers your current question; these are independent entry
 | Inspect data, export values or read saved evidence | `analysis.results` |
 | Create or recover exact Session and saved Frame identities | `analysis.sessions` |
 
-Known targets can be queried directly. Constructing a source Frame captures its dependencies; evaluating a pending Frame may read those sources. Calculations on completed or reopened Frames use fixed data. Reopening a saved Frame does not restore its original source declaration.
+Known targets can be queried directly. Constructing a source Frame captures its dependencies; evaluating a pending Frame may read those sources. Calculations on completed or reopened Frames use fixed data. An explicit attribution on a supported saved output uses its original observation and makes new source reads.
 
 For authoring, start with `marivo.help("authoring")`; for semantic checks, use `marivo.help("semantic.validation")` to choose among loading, readiness and preview. These checks answer different questions about the project and its inputs.
 

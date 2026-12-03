@@ -19,6 +19,7 @@ A Time dimension declares the time role used by observations, windows, and calen
 | `column` | Yes | — | Physical column name exposed by the Entity source; may differ from the semantic name. |
 | `sample_interval` | No | `None` | Canonical positive `(count, "minute" or "hour")` subday cadence that divides a nominal day, is shorter than one day, and is representable in the source encoding; DATE fields cannot provide subday samples. |
 | `parse` | No | `None` | Parser for source encoding; `None` uses native temporal type. Encoded strings/integers require an explicit parser. |
+| `derived_from` | No | `None` | Source timestamp on the same Entity whose day or hour is encoded by this field in its effective timezone. |
 
 
 
@@ -43,7 +44,7 @@ report zones but cannot reconstruct event-level totals for another natural day.
 
 ## Derived time field: `ms.time_dimension`
 
-Use `@ms.time_dimension` when a time field is an expression over its Entity. It accepts the same `entity`, `parse` and `sample_interval` options described above. The function name is used unless `name=` is supplied.
+Use `@ms.time_dimension` when a time field is an expression over its Entity. It accepts the same `entity`, `parse`, `sample_interval` and `derived_from` options as `ms.time_dimension_column`. The function name is used unless `name=` is supplied.
 
 ## Native timestamp: `ms.timestamp`
 
@@ -60,6 +61,27 @@ created_at = ms.time_dimension_column(
 ```
 
 This example assumes a naive source timestamp in Shanghai time. An aware source timestamp already identifies an instant, so omit the parser timezone. Parsing affects the TimeDimension projection, not an Entity key. A naive local clock cannot distinguish the two instants in a repeated fall-back hour; use an offset-bearing or UTC source value, or another identity field, when that distinction matters.
+
+## Day or hour of a source timestamp
+
+```python
+log_date = ms.time_dimension_column(
+    name="log_date", entity=orders, column="log_date",
+    parse=ms.strptime("%Y%m%d", timezone="Asia/Shanghai"),
+    derived_from=created_at,
+)
+```
+
+Use `derived_from` when each present value directly encodes the day or hour of
+the same row's timestamp in the target timezone. Supported targets are native
+DATE, ordered day/hour encodings and `ms.hour_prefix(business_date)`. Model
+independently assigned times, such as ingestion dates, separately.
+
+For a bounded required range on `created_at`, Marivo keeps the exact timestamp
+filter and may also constrain `log_date` to the dates touched by that range. The
+exclusive midnight bound excludes the next date. Rows with missing derived dates
+remain eligible, and the recorded source read retains its original business
+period. Partition pruning depends on the native query plan.
 
 ## Encoded date/time: `ms.strptime`
 
@@ -121,7 +143,7 @@ import marivo.analysis as mv
 partition_counts = session.observe(
     {"count": entity.count(time=partition_hour)},
     by=(scope.by(mv.grain("hour")),),
-).compute()
+).persist()
 ```
 
 For other Metrics, preserve the original reducer, filters and formula branches

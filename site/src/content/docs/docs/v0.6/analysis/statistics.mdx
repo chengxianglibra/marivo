@@ -33,9 +33,9 @@ from analysis import mv, current, saved
 ```python
 summary = current.reduce(
     (current["revenue"].sum(), current["revenue"].mean(), mv.row_count())
-).compute()
+).persist()
 assert summary.output_names == ("revenue_sum", "revenue_mean", "row_count")
-summary_rows = summary.to_pandas()
+summary_rows = summary.read_page().to_pandas()
 assert summary_rows["revenue_sum"].tolist() == [800]
 assert summary_rows["revenue_mean"].tolist() == [400]
 assert summary_rows["row_count"].tolist() == [2]
@@ -53,14 +53,14 @@ normalized = current.select(
         "share": x.share(along=current.axes),
         "rows": current.over(mv.row_count()),
     }
-).compute()
+).persist()
 normalized.show()
 ```
 
 {/* example: pandas-descriptive-statistics */}
 
 ```python
-revenue_values = current.to_pandas()["revenue"].astype("float64")
+revenue_values = current.read_page().to_pandas()["revenue"].astype("float64")
 statistics = revenue_values.agg(["count", "sum", "mean", "median", "min", "max"])
 print(statistics)
 rank = revenue_values.rank(method="dense", ascending=False)
@@ -72,7 +72,7 @@ if standard_deviation > 0:
 {/* example: pandas-paired-statistics */}
 
 ```python
-comparison = saved.to_pandas()
+comparison = saved.read_page().to_pandas()
 present = (
     comparison["current.present"]
     & comparison["reference.present"]
@@ -121,9 +121,9 @@ sample = session.values(
         (("d",), {"x": 3, "y": 6}),
         (("e",), {"x": 4, "y": 8}),
     ),
-).compute()
-correlation = sample.correlate(sample["x"], sample["y"], method="pearson").compute()
-paired = correlation.to_pandas()
+).persist()
+correlation = sample.correlate(sample["x"], sample["y"], method="pearson").persist()
+paired = correlation.read_page().to_pandas()
 assert paired["n_pairs"].tolist() == [5]
 assert abs(paired["coefficient"].iloc[0] - 1.0) < 1e-12
 ```

@@ -1,0 +1,27 @@
+---
+slug: docs/v0.6/release-notes/0.6.15
+title: Marivo 0.6.15
+description: Release notes for Marivo 0.6.15.
+---
+
+Released on December 3, 2026. Marivo 0.6.15 adds semantic versioning, recoverable result publication, and a unified Catalog search.
+
+## Highlights
+
+- Successful strict semantic loads capture their executed model sources as a project version. Use `ms.versions()` to list registered versions and `ms.load(version=...)` to reopen one. A Session pins its semantic version when a Catalog load executes authored files and resumes against it; an unregistered version must be registered before it can be pinned. See [semantic modeling](/docs/v0.6/modeling/semantic-layer/).
+- Give `frame.persist()` or `mv.persist_dataframe()` a `request_key` to recover the first committed reference after a lost response. Saved Frames can also retain observations for explicit attribution after reopening. See [analysis results](/docs/v0.6/analysis/results/).
+- Catalog search now shares ranking and configuration between Python and HTTP. Exact IDs and paths come first, followed by complete declared aliases. Lexical search is the default; configure optional hybrid search in the project. See [the read service](/docs/v0.6/reference/read-service/).
+- Read service clients can request batches of semantic definitions, retrieve live Help pages, and page through saved AnalysisFrames.
+- `md.raw_sql(..., max_rows=N)` bounds client-side result consumption on PostgreSQL with psycopg, MySQL and MariaDB with PyMySQL, and Trino. The result reports whether an additional row was found. DuckDB and ClickHouse reject bounded reads. See [backend limits](/docs/v0.6/reference/backends-and-limits/).
+
+## Changed
+
+- Semantic loading is strict: `ms.load()` no longer accepts `allow_partial`, and declaration errors prevent a Catalog from being returned.
+- `POST /v2/semantic/reload` requires a separate `MARIVO_API_RELOAD_TOKEN`; without it, reload is disabled. The read token cannot reload the Catalog.
+- The HTTP search parameter `min_similarity` and the standalone Granite service options have been removed. Configure hybrid relevance in the project instead, and restart paginated searches after changing their selection or snapshot.
+- A time dimension can declare `derived_from` to enable qualifying day or hour partition restrictions alongside its timestamp predicate. See [time modeling](/docs/v0.6/modeling/dates/).
+- Help and examples lead with `persist()` and `read_page()` for saved results; the existing `compute()` and `to_pandas()` APIs remain available.
+
+## Documentation
+
+- Updated the English and Chinese guides for semantic versions, saved results, datasource limits, and the read service.
