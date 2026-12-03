@@ -7,6 +7,7 @@ import re
 from collections import Counter
 from itertools import pairwise
 from pathlib import Path
+from typing import get_origin
 
 import pytest
 
@@ -429,7 +430,7 @@ def test_analysis_exact_callable_returns_and_links_match_live_api() -> None:
             annotation = binding.signature.return_annotation
             actual = (
                 annotation.__name__
-                if isinstance(annotation, type)
+                if isinstance(annotation, type) and get_origin(annotation) is None
                 else return_annotation_text(binding.implementation)
             )
             assert actual is not None and members(actual) == members(descriptor.output), (
