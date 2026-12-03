@@ -29,6 +29,7 @@ from marivo.semantic.catalog_entries import (
     CatalogScope,
     EntityDefinition,
     FieldDefinition,
+    MetricContributionClockBinding,
     MetricDefinition,
     _decode_related_cursor,
     _encode_related_cursor,
@@ -64,6 +65,7 @@ from marivo.semantic.expressions.objects import (
 )
 from marivo.semantic.expressions.objects import Measure as _Measure
 from marivo.semantic.search.models import (
+    ModelSearchHints,
     RelatedRetrieval,
     SearchDocument,
 )
@@ -227,6 +229,11 @@ def related_page(
 def build_search_documents(
     catalog: DefinitionLookup, index: _CatalogIndex
 ) -> tuple[SearchDocument, ...]:
+    dependencies = lookup_state(catalog).dependencies
+    reuse = {
+        ref: sum(parent in index for parent in consumers)
+        for ref, consumers in index.dependents.items()
+    }
     documents: list[SearchDocument] = []
     for ref in index.refs:
         entry = index.entry(ref)
@@ -234,6 +241,8 @@ def build_search_documents(
         definition = entry.definition
         context = definition.context
         fields: list[tuple[str, str]] = [("business_definition", context.business_definition or "")]
+        clocks: tuple[str, ...] = ()
+        described_dependencies: list[Ref[SemanticKindTag]] = []
         fields.extend(("alias", alias) for alias in context.aliases)
         fields.extend(("guardrail", item) for item in context.guardrails)
         if entry.domain is not None:
@@ -251,13 +260,20 @@ def build_search_documents(
                 ("time_binding", metric_time_binding_text(item))
                 for item in definition.time_bindings
             )
+            clocks = tuple(
+                metric_time_binding_text(item)
+                for item in definition.time_bindings
+                if isinstance(item, MetricContributionClockBinding)
+            )
         elif isinstance(definition, EntityDefinition):
             fields.append(("expression", definition.expression))
         elif isinstance(definition, FieldDefinition):
             fields.extend((("expression", definition.expression), ("unit", definition.unit or "")))
-        for dependency in lookup_state(catalog).dependencies.get(ref, ()):
+        for dependency in dependencies.get(ref, ()):
             if dependency in index:
                 inherited = _catalog_definition.context_for(catalog, dependency)
+                if inherited.business_definition and inherited.business_definition.strip():
+                    described_dependencies.append(dependency)
                 fields.append(
                     (
                         f"dependency.{dependency.key}",
@@ -285,6 +301,25 @@ def build_search_documents(
                 entry.domain,
                 entity,
                 tuple(fields),
+                ModelSearchHints(
+                    tuple(
+                        f"dependency.{dependency.key}"
+                        for dependency in sorted(
+                            described_dependencies,
+                            key=lambda item: (
+                                item.kind
+                                in {
+                                    SemanticKind.ENTITY,
+                                    SemanticKind.DOMAIN,
+                                    SemanticKind.DATASOURCE,
+                                },
+                                reuse[item],
+                                item.key,
+                            ),
+                        )
+                    ),
+                    clocks,
+                ),
             )
         )
     return tuple(documents)

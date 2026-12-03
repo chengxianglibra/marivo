@@ -286,15 +286,17 @@ def _ranking_key(
     config: SearchConfig,
     ranking_version: str,
 ) -> str:
+    records = [asdict(document) for document in sorted(documents, key=lambda document: document.id)]
+    if not query or isinstance(config, LexicalSearchConfig):
+        for record in records:
+            del record["model_hints"]
     return _digest(
         {
             "version": _CACHE_VERSION,
             "ranking": ranking_version,
             "projection": _PROJECTION_VERSION,
             "snapshot": snapshot,
-            "documents": [
-                asdict(document) for document in sorted(documents, key=lambda document: document.id)
-            ],
+            "documents": records,
             "query": query,
             "kind": kind,
             "domain": domain,

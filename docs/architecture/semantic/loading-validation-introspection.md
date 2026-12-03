@@ -228,8 +228,8 @@ Install the `semantic-search` extra and explicitly prepare the pinned model in
 the environment's Hugging Face cache. Runtime model loading is local-only and
 does not download weights. `ms.load` freezes configuration and does not run
 inference. Only configured text search loads models, encodes missing documents
-and queries, and optionally reranks. Input overflow and model failures raise
-structured semantic errors; configured hybrid never silently falls back.
+and queries, and optionally reranks. Model failures and required input beyond
+the token budget raise structured semantic errors.
 
 Both recall channels apply explicit filters before their top-k windows. RRF
 combines ranks. Within those filters, exact canonical IDs and paths rank first.
@@ -241,20 +241,47 @@ relevance gates. Shared aliases can match several objects. The first match
 snippet identifies the alias. Follow the result's canonical ID for exact lookup
 and inspect the captured definition to decide whether it fits the question.
 
-The alias text also contributes to embedding and reranking input in hybrid
-mode. Ordinary lexical and vector candidates follow the configured relevance
-rules. Exact alias hits supplement the final ranking without increasing the
-rerank inputs, and model failures still raise structured errors. A hit added
-solely by alias equality carries a score of zero and empty recall channels.
+Each hybrid document vector encodes one budgeted projection of the captured
+definition. The core holds the kind, readable name, authored business definition
+and own guardrails. Qualifiers, such as real contribution clocks, conditions and
+units, come before described direct dependencies. A formula or expression is a
+fallback for an object without a business definition. More specific dependencies
+come before broad Catalog context, and ties within a dependency group prefer
+fewer direct consumers in the loaded graph, then canonical ID. Domain context and
+aliases use the remaining budget. Canonical IDs and paths still drive exact
+identity matches. Lexical recall and source excerpts use the complete captured
+search projection.
+
+Packing measures the tokenizer input, including configured prefixes, the model's
+default text prompt when present, and special tokens. For embeddings the limit is
+the smaller of `max_tokens` and the encoder capacity. Optional blocks fit whole or
+are skipped as the packer considers the next one. A query or core that exceeds the
+limit raises `input_length` with the required token count and effective limit.
+Use a shorter query, author a concise definition and guardrails, or configure a
+model and budget that accommodate the input. A short definition in the
+operators' language can express the population, numerator and denominator or
+unit, and the key business boundary. A dependency can declare the business
+meaning of its own field.
+
+When configured, the reranker packs each query/document pair with its own
+tokenizer and effective length. Lexical evidence can move a dependency earlier
+within the dependency group. Ordinary lexical and vector candidates follow the
+configured relevance rules. Exact alias hits supplement the final ranking
+without increasing the rerank inputs. A hit added solely by alias equality
+carries a score of zero and empty recall channels.
+
 The HTTP read service includes aliases in its independent vector projection
 and ranks them with its own relevance rules.
 
 Rebuildable vector, index and fixed-ranking caches live in
-`<project_root>/.marivo/semantic/search/`. Keys capture text projection, model
-revision/encoding parameters and scope. After a text ranking version changes,
-restart text pagination with the same query and filters. Changed definitions
-invalidate affected projections; stale/deleted members cannot reappear through vector reuse. No
-business datasource is read by load, search, get, show or related navigation.
+`<project_root>/.marivo/semantic/search/`. Index keys bind the captured documents,
+scope and model input settings. Vector keys capture the exact packed text,
+recipe, effective limit and model revision. Different scopes may reuse a vector
+for the same model input. After a ranking version changes, restart affected text
+pagination with the same query and filters. Measure project relevance again
+after a projection, prefix or model change and record the thresholds with its
+`calibration_id`. These operations read local semantic metadata and derived
+search state. Readiness and runtime checks own business datasource access.
 
 Catalog acquisition and browsing use the explicit Python operations above.
 The [project read service](../analysis/read-service.md#read-current-semantic-definitions)

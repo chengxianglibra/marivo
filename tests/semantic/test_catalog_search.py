@@ -13,6 +13,7 @@ import numpy as np
 import numpy.typing as npt
 import pytest
 
+import marivo.semantic as ms
 import marivo.semantic.search.catalog_search as search
 from marivo.semantic.errors import CatalogSearchError
 from marivo.semantic.search import sentence_transformers_backend as models
@@ -22,12 +23,14 @@ from marivo.semantic.search.models import (
     HybridSearchConfig,
     LexicalSearchConfig,
     LocalReranker,
+    ModelSearchHints,
     SearchConfig,
     SearchDocument,
     SearchHit,
     SearchResult,
 )
 from marivo.semantic.search.settings import load_search_config
+from tests.shared_fixtures import write_minimal_catalog_project
 
 
 def _document(
@@ -77,6 +80,11 @@ def _search(
 
 
 class _Tokenizer:
+    model_max_length = 512
+
+    def __init__(self) -> None:
+        self.inputs: list[str] = []
+
     def __call__(
         self,
         text: list[str],
@@ -84,11 +92,17 @@ class _Tokenizer:
         *,
         truncation: bool,
         return_attention_mask: bool,
+        verbose: bool,
     ) -> dict[str, object]:
         assert truncation is False
+        self.inputs.extend(text)
         return {
             "input_ids": [
-                list(range(len(item.split()) + (len(text_pair[index].split()) if text_pair else 0)))
+                list(
+                    range(
+                        len(item.split()) + (len(text_pair[index].split()) + 3 if text_pair else 2)
+                    )
+                )
                 for index, item in enumerate(text)
             ]
         }
@@ -98,9 +112,9 @@ class _Encoder:
     """Vectors distinguish cache/inference boundaries, not semantic quality."""
 
     max_seq_length = 512
-    tokenizer = _Tokenizer()
 
     def __init__(self) -> None:
+        self.tokenizer = _Tokenizer()
         self.inputs: list[str] = []
         self.fail_on: str | None = None
 
@@ -302,15 +316,13 @@ def test_hybrid_exact_aliases_survive_windows_and_relevance_gates(
             for query, text in sentences:
                 assert query == "净销售额"
                 fields = text.splitlines()
-                identity = next(
-                    line.removeprefix("id: ") for line in fields if line.startswith("id: ")
-                )
-                assert ("alias: 净销售额" in fields) == (identity != ordinary.id)
+                identity = f"metric:sales.{fields[0].removeprefix('metric ').replace(' ', '_')}"
+                assert ("净销售额" in fields) == (identity != ordinary.id)
                 identities.append(identity)
             assert sorted(identities) == sorted(scores)
             return np.array([scores[identity] for identity in identities], dtype=np.float32)
 
-    monkeypatch.setattr(models, "_load_reranker", lambda model, revision, max_tokens: Reranker())
+    monkeypatch.setattr(models, "_load_reranker", lambda model, revision: Reranker())
     config = replace(
         _hybrid(),
         candidate_window=2,
@@ -361,15 +373,17 @@ def test_vector_cache_is_incremental_and_revisions_invalidate_it(
     assert [hit.id for hit in first.items] == ["metric:sales.orders", "metric:sales.revenue"]
     assert all(hit.channels == ("vector",) for hit in first.items)
     assert sum(text.startswith("passage:") for text in encoder.inputs) == 2
+    tokenized = len(encoder.tokenizer.inputs)
     _search(tmp_path, documents, "second intent", config=_hybrid())
     assert sum(text.startswith("passage:") for text in encoder.inputs) == 2
+    assert encoder.tokenizer.inputs[tokenized:] == ["query: second intent"]
     new_alias = ("alias", "unrelated 采购额")
     changed = (replace(documents[0], fields=(*documents[0].fields, new_alias)), documents[1])
     updated = _search(tmp_path, changed, "buying intent", config=_hybrid(), snapshot="changed")
     assert [hit.id for hit in updated.items] == ["metric:sales.revenue"]
     passages = [text for text in encoder.inputs if text.startswith("passage:")]
     assert len(passages) == 3
-    assert "alias: unrelated 采购额" in passages[-1]
+    assert "unrelated 采购额" in passages[-1]
     _search(
         tmp_path, changed, "fourth intent", config=replace(_hybrid(), embedding_revision="b" * 40)
     )
@@ -401,21 +415,174 @@ def test_encoding_failure_keeps_reusable_vectors_but_publishes_no_partial_index(
     )
 
 
-def test_token_overflow_is_explicit_before_encoder_truncation(
+@pytest.mark.parametrize(
+    ("definition", "query", "received"),
+    (
+        ("word " * 5, "intent " * 7, None),
+        ("word " * 6, "intent", "metric:sales.long: 11 tokens"),
+        ("word", "intent " * 8, "query: 11 tokens"),
+    ),
+)
+def test_core_and_query_respect_tokenizer_boundary_before_encoding(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    definition: str,
+    query: str,
+    received: str | None,
+) -> None:
+    encoder = _Encoder()
+    monkeypatch.setattr(models, "_load_encoder", lambda model, revision: encoder)
+    documents = (_document("long", definition),)
+    config = replace(_hybrid(), max_tokens=10)
+    if received is None:
+        assert _search(tmp_path, documents, query, config=config).candidate_count == 1
+        return
+    with pytest.raises(CatalogSearchError) as captured:
+        _search(tmp_path, documents, query, config=config)
+    assert captured.value.stage == "input_length"
+    assert captured.value.expected == "at most 10 tokens including prefixes and special tokens"
+    assert captured.value.received == received
+    assert encoder.inputs == []
+
+
+def test_model_default_prompt_counts_toward_embedding_budget(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class PromptedEncoder(_Encoder):
+        default_prompt_name = "default"
+        prompts = {"default": "Model task: "}
+        max_seq_length = 8
+
+    encoder = PromptedEncoder()
+    monkeypatch.setattr(models, "_load_encoder", lambda model, revision: encoder)
+    initial = _document("orders", "Paid")
+    document = replace(initial, fields=(*initial.fields, ("alias", "Purchases")))
+
+    assert _search(tmp_path, (document,), "intent", config=_hybrid()).candidate_count == 1
+    assert "Model task: passage: metric orders\nPaid" in encoder.tokenizer.inputs
+    assert encoder.tokenizer.inputs[0] == "Model task: query: intent"
+    assert encoder.inputs == ["passage: metric orders\nPaid", "query: intent"]
+
+
+def test_catalog_vector_budget_prioritizes_specific_dependencies_in_loaded_scope(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write_minimal_catalog_project(tmp_path)
+    (tmp_path / "marivo.toml").write_text(
+        f'''[project]
+name = "budget-search"
+[semantic.search]
+mode = "hybrid"
+embedding_model = "test/local"
+embedding_revision = "{"a" * 40}"
+document_prefix = "passage: "
+max_tokens = 14
+[semantic.search.relevance]
+calibration_id = "test-budget"
+min_similarity = 0.8
+'''
+    )
+    source = tmp_path / "models/semantic/sales/objects.py"
+    with source.open("a") as model:
+        model.write("""
+a_common = ms.measure_column(
+    name="a_common", entity=orders, column="common", additivity=ms.additive_all(),
+    ai_context=ms.ai_context(business_definition="Shared glossary describes operations."),
+)
+a_long = ms.measure_column(
+    name="a_long", entity=orders, column="context", additivity=ms.additive_all(),
+    ai_context=ms.ai_context(
+        business_definition="Historical aggregation rules and data quality context." * 10,
+    ),
+)
+z_specific = ms.measure_column(
+    name="z_specific", entity=orders, column="specific", additivity=ms.additive_all(),
+    ai_context=ms.ai_context(business_definition="Clearing receipt confirms funds."),
+)
+@ms.measure()
+def another_consumer():
+    return a_common * 2
+
+@ms.metric(ai_context=ms.ai_context(business_definition="Buyers completing payment."))
+def checkout():
+    return a_common.sum() + a_long.sum() + z_specific.sum()
+""")
+    encoder = _Encoder()
+    monkeypatch.setattr(models, "_load_encoder", lambda model, revision: encoder)
+    catalog = ms.load(workspace_dir=tmp_path)
+    page = catalog.search("Settled buyers", kind="metric")
+    identity = "metric:sales.checkout"
+    assert identity in page.matches
+    passage = next(text for text in encoder.inputs if text.startswith("passage: metric checkout"))
+    assert passage.splitlines() == [
+        "passage: metric checkout",
+        "Buyers completing payment.",
+        "Input: z_specific Clearing receipt confirms funds.",
+    ]
+    entry = catalog.get(identity)
+    assert entry.kind == "metric"
+    assert "measure:sales.orders.a_common" in entry.definition.dependencies
+    assert "measure:sales.orders.a_long" in entry.definition.dependencies
+
+
+def test_omitted_metadata_changes_keep_the_same_document_vector(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     encoder = _Encoder()
     monkeypatch.setattr(models, "_load_encoder", lambda model, revision: encoder)
-    with pytest.raises(CatalogSearchError) as captured:
-        _search(
-            tmp_path,
-            (_document("long", "word " * 30),),
-            "intent",
-            config=replace(_hybrid(), max_tokens=10),
-        )
-    assert captured.value.stage == "input_length"
-    assert "metric:sales.long" in (captured.value.received or "")
-    assert encoder.inputs == []
+    config = replace(_hybrid(), max_tokens=8)
+    base = _document("orders", "Paid purchases")
+    first = replace(base, fields=(*base.fields, ("alias", "old " * 12)))
+    second = replace(base, fields=(*base.fields, ("alias", "new " * 12)))
+    assert _search(tmp_path, (first,), "orders", config=config).candidate_count == 1
+    assert (
+        _search(tmp_path, (second,), "orders", config=config, snapshot="edited").candidate_count
+        == 1
+    )
+    assert [text for text in encoder.inputs if text.startswith("passage:")] == [
+        "passage: metric orders\nPaid purchases"
+    ]
+
+
+def test_rerank_packs_query_and_relevant_dependency_to_tokenizer_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class Reranker:
+        tokenizer = _Tokenizer()
+        tokenizer.model_max_length = 14
+        predicted: list[list[str]]
+
+        def predict(
+            self, sentences: list[list[str]], *, convert_to_numpy: bool, show_progress_bar: bool
+        ) -> npt.NDArray[np.float32]:
+            self.predicted = sentences
+            return np.array([0.9], dtype=np.float32)
+
+    label_a = "dependency.measure:sales.orders.generic"
+    label_b = "dependency.measure:sales.orders.confirmed"
+    document = replace(
+        _document("payment_rate", "Buyer share"),
+        fields=(
+            ("business_definition", "Buyer share"),
+            (label_a, "pending bank status"),
+            (label_b, "confirmed bank receipt"),
+        ),
+        model_hints=ModelSearchHints((label_a, label_b)),
+    )
+    reranker = Reranker()
+    monkeypatch.setattr(models, "_load_reranker", lambda model, revision: reranker)
+    config = replace(_hybrid(), reranker=LocalReranker("test/reranker", "b" * 40, 50))
+    assert models.rerank_documents("bank receipt", (document,), config) == {
+        document.id: pytest.approx(0.9)
+    }
+    assert reranker.predicted == [
+        ["bank receipt", "metric payment rate\nBuyer share\nInput: confirmed bank receipt"]
+    ]
+    with pytest.raises(CatalogSearchError) as caught:
+        models.rerank_documents("bank receipt " + "requires " * 5, (document,), config)
+    assert caught.value.stage == "input_length"
+    assert caught.value.received == f"{document.id}: 15 tokens"
+    assert caught.value.configuration == f"test/reranker@{'b' * 40}"
 
 
 def test_hybrid_runtime_unavailable_is_explicit_without_lexical_fallback(
@@ -518,7 +685,7 @@ def test_local_model_paths_cannot_ignore_the_declared_revision(
     with pytest.raises(CatalogSearchError):
         models._load_encoder(str(local_model), "a" * 40)
     with pytest.raises(CatalogSearchError):
-        models._load_reranker(str(local_model), "a" * 40, 512)
+        models._load_reranker(str(local_model), "a" * 40)
 
 
 def test_observed_corruption_never_unlinks_a_concurrently_published_ranking(

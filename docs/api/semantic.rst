@@ -340,7 +340,11 @@ bounded ``CatalogPage`` candidates. Empty queries browse without models;
 configured hybrid text search combines lexical and vector recall with RRF and
 optional reranking. Search configuration is frozen at load. The optional
 ``semantic-search`` extra uses explicitly prepared revision-pinned local models;
-model or input-length failures are explicit. Derived vector/index/ranking caches
+embedding documents and reranking pairs reserve space for the object's business
+definition and guardrails before packing qualifiers, direct dependencies and
+other context. The tokenizer accounts for prefixes and special tokens. Required
+input beyond the effective model budget raises a structured ``input_length``
+error. Derived vector/index/ranking caches
 live in ``<project_root>/.marivo/semantic/search/``. No business datasource is read.
 
 ``print(page)`` displays the default bounded current-page card, including the

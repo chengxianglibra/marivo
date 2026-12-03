@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import math
+import re
 from collections.abc import Mapping
+from dataclasses import asdict
 from functools import lru_cache
 from pathlib import Path
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 import numpy as np
 import numpy.typing as npt
@@ -18,20 +20,24 @@ from marivo.semantic.search.cache import (
     _digest,
     _read_json,
 )
-from marivo.semantic.search.documents import (
-    _PROJECTION_VERSION,
-    _projection,
+from marivo.semantic.search.model_inputs import (
+    MODEL_PROJECTION_VERSION,
+    PackedModelInput,
+    pack_model_input,
 )
 from marivo.semantic.search.models import (
     HybridSearchConfig,
     LocalReranker,
     SearchDocument,
 )
-from marivo.semantic.search.protocol import EmbeddingBackend, rank_similarity, valid_embedding_shape
+from marivo.semantic.search.protocol import rank_similarity, valid_embedding_shape
 from marivo.semantic.search.settings import _hub_model_id
 
 
 class _Tokenizer(Protocol):
+    @property
+    def model_max_length(self) -> int: ...
+
     def __call__(
         self,
         text: list[str],
@@ -39,11 +45,12 @@ class _Tokenizer(Protocol):
         *,
         truncation: bool,
         return_attention_mask: bool,
+        verbose: bool,
     ) -> Mapping[str, object]: ...
 
 
 class _Encoder(Protocol):
-    max_seq_length: int
+    max_seq_length: int | None
     tokenizer: _Tokenizer
 
     def encode(
@@ -90,8 +97,16 @@ class _CrossEncoderFactory(Protocol):
         local_files_only: bool,
         trust_remote_code: bool,
         device: str,
-        max_length: int,
     ) -> _CrossEncoder: ...
+
+
+@runtime_checkable
+class _PromptedModel(Protocol):
+    @property
+    def default_prompt_name(self) -> str | None: ...
+
+    @property
+    def prompts(self) -> Mapping[str, str]: ...
 
 
 def _failure(stage: str, config: HybridSearchConfig, received: str) -> CatalogSearchError:
@@ -126,7 +141,7 @@ def _load_encoder(model: str, revision: str) -> _Encoder:
 
 
 @lru_cache(maxsize=2)
-def _load_reranker(model: str, revision: str, max_tokens: int) -> _CrossEncoder:
+def _load_reranker(model: str, revision: str) -> _CrossEncoder:
     _hub_model_id(model)
     if TYPE_CHECKING:
         reranker: _CrossEncoderFactory
@@ -141,37 +156,52 @@ def _load_reranker(model: str, revision: str, max_tokens: int) -> _CrossEncoder:
         local_files_only=True,
         trust_remote_code=False,
         device="cpu",
-        max_length=max_tokens,
     )
 
 
-def _check_lengths(
+def _default_model_prompt(model: _Encoder | _CrossEncoder) -> str:
+    # Prompt support varies with the optional runtime. Text prediction applies
+    # the model's default prompt to the query side of a pair.
+    if isinstance(model, _PromptedModel) and model.default_prompt_name is not None:
+        return model.prompts.get(model.default_prompt_name, "")
+    return ""
+
+
+def _token_length(
     tokenizer: _Tokenizer,
-    texts: list[str],
+    text: str,
     *,
-    max_tokens: int,
     config: HybridSearchConfig,
-    identities: tuple[str, ...],
-    pairs: list[str] | None = None,
-) -> None:
-    result = tokenizer(texts, text_pair=pairs, truncation=False, return_attention_mask=False)
+    pair: str | None = None,
+) -> int:
+    result = tokenizer(
+        [text],
+        text_pair=None if pair is None else [pair],
+        truncation=False,
+        return_attention_mask=False,
+        verbose=False,
+    )
     ids = result.get("input_ids")
-    if not isinstance(ids, list) or len(ids) != len(texts):
+    if not isinstance(ids, list) or len(ids) != 1:
         raise _failure(
             "tokenization", config, "tokenizer did not return one input_ids sequence per input"
         )
-    for index, sequence in enumerate(ids):
-        if not isinstance(sequence, list) or any(not isinstance(token, int) for token in sequence):
-            raise _failure("tokenization", config, "tokenizer returned invalid input_ids")
-        if len(sequence) > max_tokens:
-            raise CatalogSearchError(
-                stage="input_length",
-                message="A search model input exceeds its declared token budget; it was not silently truncated.",
-                expected=f"at most {max_tokens} tokens including prefixes and special tokens",
-                received=f"{identities[index]}: {len(sequence)} tokens",
-                action="Use a model with a larger supported input length or shorten the captured search projection, then reload and restart the search.",
-                configuration=f"{config.embedding_model}@{config.embedding_revision}",
-            )
+    sequence = ids[0]
+    if not isinstance(sequence, list) or any(not isinstance(token, int) for token in sequence):
+        raise _failure("tokenization", config, "tokenizer returned invalid input_ids")
+    return len(sequence)
+
+
+def _require_budget(identity: str, tokens: int, limit: int, model: str, repair: str) -> None:
+    if tokens > limit:
+        raise CatalogSearchError(
+            stage="input_length",
+            message="Required search text exceeds the model input budget.",
+            expected=f"at most {limit} tokens including prefixes and special tokens",
+            received=f"{identity}: {tokens} tokens",
+            action=repair,
+            configuration=model,
+        )
 
 
 def _vectors(raw: object, count: int, config: HybridSearchConfig) -> tuple[tuple[float, ...], ...]:
@@ -200,6 +230,7 @@ class SentenceTransformerBackend:
         self._config = config
         self._encoder = encoder
         self._batch_size = batch_size
+        self.prompt = _default_model_prompt(encoder)
         self._dimensions: int | None = None
 
     @property
@@ -212,11 +243,11 @@ class SentenceTransformerBackend:
 
     @property
     def max_tokens(self) -> int:
-        return min(self._config.max_tokens, self._encoder.max_seq_length)
+        limit = self._encoder.max_seq_length or self._encoder.tokenizer.model_max_length
+        return min(self._config.max_tokens, limit)
 
-    @property
-    def tokenizer(self) -> _Tokenizer:
-        return self._encoder.tokenizer
+    def token_length(self, text: str) -> int:
+        return _token_length(self._encoder.tokenizer, self.prompt + text, config=self._config)
 
     def encode_texts(self, texts: list[str]) -> tuple[tuple[float, ...], ...]:
         raw = self._encoder.encode(
@@ -251,22 +282,91 @@ def _cached_vector(path: Path) -> tuple[float, ...] | None:
         return None
 
 
-def _embedding_projection(document: SearchDocument) -> str:
-    # Template v1 keeps every own constraint and one-hop authored descriptions.
-    # Inherited guardrails remain in the full lexical document and Entry context;
-    # they are not recursively repeated in each dependent model input.
-    selected = SearchDocument(
-        document.id,
-        document.kind,
-        document.path,
-        document.name,
-        document.domain,
-        document.entity,
-        tuple(
-            (label, text) for label, text in document.fields if not label.startswith("guardrail.")
-        ),
+def _index_vectors(
+    path: Path, allowed: set[str], vector_dir: Path
+) -> dict[str, tuple[float, ...]] | None:
+    try:
+        raw = _read_json(path)
+    except (OSError, ValueError):
+        return None
+    if not isinstance(raw, dict) or raw.get("key") != path.stem:
+        return None
+    members = raw.get("members")
+    if not isinstance(members, dict) or members.keys() != allowed:
+        return None
+    if any(
+        not isinstance(key, str) or re.fullmatch(r"[0-9a-f]{64}", key) is None
+        for key in members.values()
+    ) or raw.get("digest") != _digest(members):
+        return None
+    vectors: dict[str, tuple[float, ...]] = {}
+    for identity, key in members.items():
+        vector = _cached_vector(vector_dir / f"{key}.json")
+        if vector is None:
+            return None
+        vectors[identity] = vector
+    return vectors
+
+
+def _pack_embedding(
+    document: SearchDocument, encoder: SentenceTransformerBackend, config: HybridSearchConfig
+) -> PackedModelInput:
+    packed = pack_model_input(
+        document,
+        encoder.token_length,
+        encoder.max_tokens,
+        prefix=config.document_prefix,
     )
-    return _projection(selected)
+    _require_budget(
+        document.id,
+        packed.tokens,
+        encoder.max_tokens,
+        encoder.model_fingerprint,
+        "Shorten this object's business definition or guardrails, use a shorter document prefix, "
+        "or use a model and max_tokens setting that support the required text. Then reload and search again.",
+    )
+    return packed
+
+
+def _document_vectors(
+    documents: tuple[SearchDocument, ...],
+    encoder: SentenceTransformerBackend,
+    config: HybridSearchConfig,
+    vector_dir: Path,
+    encoding: Mapping[str, str | int],
+) -> tuple[dict[str, tuple[float, ...]], dict[str, object]]:
+    members: dict[str, str] = {}
+    omitted_dependencies: dict[str, tuple[str, ...]] = {}
+    vectors: dict[str, tuple[float, ...]] = {}
+    for offset in range(0, len(documents), config.batch_size):
+        batch = documents[offset : offset + config.batch_size]
+        missing: dict[str, str] = {}
+        for document in batch:
+            packed = _pack_embedding(document, encoder, config)
+            key = _digest({"encoding": encoding, "text": packed.text})
+            members[document.id] = key
+            if packed.omitted_dependencies:
+                omitted_dependencies[document.id] = packed.omitted_dependencies
+            if key in vectors or key in missing:
+                continue
+            cached = _cached_vector(vector_dir / f"{key}.json")
+            if cached is None:
+                missing[key] = packed.text
+            else:
+                vectors[key] = cached
+        if missing:
+            encoded = encoder.encode_texts(list(missing.values()))
+            for key, vector in zip(missing, encoded, strict=True):
+                vectors[key] = vector
+                _atomic_json(vector_dir / f"{key}.json", vector)
+    return (
+        {identity: vectors[key] for identity, key in members.items()},
+        {
+            "members": members,
+            "digest": _digest(members),
+            "omitted_dependencies": omitted_dependencies,
+        },
+    )
 
 
 def vector_search(
@@ -285,70 +385,56 @@ def vector_search(
     if not documents:
         return ()
     cache = workspace_dir / ".marivo/semantic/search"
-    encoding = {
-        "model": config.embedding_model,
-        "revision": config.embedding_revision,
-        "document_prefix": config.document_prefix,
-        "max_tokens": config.max_tokens,
-        "normalization": "l2-float32-v1",
-        "projection": _PROJECTION_VERSION,
-        "embedding_projection": "own-constraints-one-hop-descriptions-v1",
-    }
-    keys = {
-        document.id: _digest({"encoding": encoding, "text": _projection(document)})
-        for document in documents
-    }
-    vectors: dict[str, tuple[float, ...]] = {}
-    missing: list[SearchDocument] = []
-    for document in documents:
-        vector = _cached_vector(cache / "vectors" / f"{keys[document.id]}.json")
-        if vector is None:
-            missing.append(document)
-        else:
-            vectors[document.id] = vector
     try:
         model = _load_encoder(config.embedding_model, config.embedding_revision)
         encoder = SentenceTransformerBackend(config, model, config.batch_size)
-        max_tokens = encoder.max_tokens
-        for offset in range(0, len(missing), config.batch_size):
-            batch = missing[offset : offset + config.batch_size]
-            texts = [config.document_prefix + _embedding_projection(document) for document in batch]
-            _check_lengths(
-                encoder.tokenizer,
-                texts,
-                max_tokens=max_tokens,
-                config=config,
-                identities=tuple(document.id for document in batch),
-            )
-            encoded = encoder.encode_texts(texts)
-            for document, vector in zip(batch, encoded, strict=True):
-                vectors[document.id] = vector
-                _atomic_json(cache / "vectors" / f"{keys[document.id]}.json", vector)
-        _check_lengths(
-            encoder.tokenizer,
-            [config.query_prefix + query],
-            max_tokens=max_tokens,
-            config=config,
-            identities=("query",),
+        query_text = config.query_prefix + query
+        _require_budget(
+            "query",
+            encoder.token_length(query_text),
+            encoder.max_tokens,
+            encoder.model_fingerprint,
+            "Shorten the query or query prefix, or choose a model and max_tokens setting "
+            "that support the query length. Then search again.",
         )
-        query_encoder: EmbeddingBackend[tuple[tuple[float, ...], ...]] = SentenceTransformerBackend(
-            config, model, 1
-        )
-        query_vector = query_encoder.encode_texts([config.query_prefix + query])[0]
-        dimensions = {len(vector) for vector in vectors.values()}
-        if dimensions != {query_encoder.dimensions}:
-            raise _failure("index", config, "cached document and query vector dimensions differ")
-        # No manifest exists until every current member and query has encoded.
-        index_key = _digest({"snapshot": snapshot, "members": keys, "encoding": encoding})
-        _atomic_json(
-            cache / "indices" / f"{index_key}.json",
+        encoding: dict[str, str | int] = {
+            "model": config.embedding_model,
+            "revision": config.embedding_revision,
+            "document_prefix": config.document_prefix,
+            "model_prompt": encoder.prompt,
+            "max_tokens": encoder.max_tokens,
+            "normalization": "l2-float32-v1",
+            "embedding_projection": MODEL_PROJECTION_VERSION,
+        }
+        index_key = _digest(
             {
                 "snapshot": snapshot,
-                "members": keys,
+                "documents": [asdict(item) for item in documents],
                 "encoding": encoding,
-                "dimension": len(query_vector),
-            },
+            }
         )
+        index_path = cache / "indices" / f"{index_key}.json"
+        vector_dir = cache / "vectors"
+        vectors = _index_vectors(index_path, {item.id for item in documents}, vector_dir)
+        manifest = None
+        if vectors is None:
+            vectors, manifest = _document_vectors(documents, encoder, config, vector_dir, encoding)
+        query_vector = encoder.encode_texts([query_text])[0]
+        dimensions = {len(vector) for vector in vectors.values()}
+        if dimensions != {encoder.dimensions}:
+            raise _failure("index", config, "cached document and query vector dimensions differ")
+        # No manifest exists until every current member and query has encoded.
+        if manifest is not None:
+            _atomic_json(
+                index_path,
+                {
+                    **manifest,
+                    "key": index_key,
+                    "snapshot": snapshot,
+                    "encoding": encoding,
+                    "dimension": len(query_vector),
+                },
+            )
         return rank_similarity(
             (identity, sum(left * right for left, right in zip(vector, query_vector, strict=True)))
             for identity, vector in vectors.items()
@@ -365,21 +451,31 @@ def rerank_documents(
     query: str, documents: tuple[SearchDocument, ...], config: HybridSearchConfig
 ) -> dict[str, float]:
     """Rerank the whole fused union; failure rejects the complete search."""
-    if not isinstance(config.reranker, LocalReranker):
+    settings = config.reranker
+    if not isinstance(settings, LocalReranker):
         return {}
     try:
-        reranker = _load_reranker(
-            config.reranker.model, config.reranker.revision, config.reranker.max_tokens
-        )
-        texts = [_projection(document) for document in documents]
-        _check_lengths(
-            reranker.tokenizer,
-            [query] * len(texts),
-            pairs=texts,
-            max_tokens=config.reranker.max_tokens,
-            config=config,
-            identities=tuple(document.id for document in documents),
-        )
+        reranker = _load_reranker(settings.model, settings.revision)
+        tokenizer = reranker.tokenizer
+        max_tokens = min(settings.max_tokens, tokenizer.model_max_length)
+        prompted_query = _default_model_prompt(reranker) + query
+        texts: list[str] = []
+        for document in documents:
+            packed = pack_model_input(
+                document,
+                lambda text: _token_length(tokenizer, prompted_query, config=config, pair=text),
+                max_tokens,
+                query=query,
+            )
+            _require_budget(
+                document.id,
+                packed.tokens,
+                max_tokens,
+                f"{settings.model}@{settings.revision}",
+                "Shorten the query or this object's business definition or guardrails, or "
+                "configure a reranker that supports the required pair length. Then search again.",
+            )
+            texts.append(packed.text)
         raw = reranker.predict(
             [[query, text] for text in texts], convert_to_numpy=True, show_progress_bar=False
         )

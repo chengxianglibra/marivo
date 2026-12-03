@@ -7,6 +7,15 @@ from typing import Literal, TypeAlias
 
 _DIRECTORY_RANKING_VERSION = "catalog-search-v2"
 _TEXT_RANKING_VERSION = "catalog-search-v3"
+_HYBRID_RANKING_VERSION = "catalog-hybrid-search-v4"
+
+
+@dataclass(frozen=True)
+class ModelSearchHints:
+    """Captured context that determines priorities for the model input."""
+
+    dependency_labels: tuple[str, ...] = ()
+    contribution_clocks: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -20,6 +29,7 @@ class SearchDocument:
     domain: str | None
     entity: str | None
     fields: tuple[tuple[str, str], ...]
+    model_hints: ModelSearchHints = ModelSearchHints()
 
 
 @dataclass(frozen=True)
@@ -108,7 +118,7 @@ class HybridRetrieval:
     reranker: Reranker
     candidate_window: int = 30
     mode: Literal["hybrid"] = "hybrid"
-    ranking_version: str = _TEXT_RANKING_VERSION
+    ranking_version: str = _HYBRID_RANKING_VERSION
 
 
 Retrieval: TypeAlias = BrowseRetrieval | RelatedRetrieval | LexicalRetrieval | HybridRetrieval
