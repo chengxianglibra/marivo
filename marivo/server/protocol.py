@@ -59,7 +59,6 @@ from marivo.server.wire import API_VERSION, STATUS, JsonObject, JsonValue
 
 KINDS = tuple(kind.value for kind in SemanticKind)
 MAX_SEARCH_QUERY_LENGTH = 512
-DEFAULT_SEARCH_MIN_SIMILARITY = 0.6
 MAX_BATCH_OBJECTS = 16
 MAX_BATCH_MIB = 1
 MAX_HELP_TARGETS = 12
@@ -92,15 +91,12 @@ ROUTES = (
         "/v2/semantic/objects",
         "ObjectDirectory",
         "Browse or search current semantic objects",
-        ("query", "min_similarity", "kind", "domain", *_PAGE),
+        ("query", "kind", "domain", *_PAGE),
         description=(
-            "Omit query to browse in canonical ID order. Text search uses Granite vectors. "
-            "Apply kind and domain filters before ranking up to 30 vector candidates at or above "
-            f"min_similarity (default {DEFAULT_SEARCH_MIN_SIMILARITY}). "
-            "Exact ID or path matches within the filters come first, including outside the "
-            "candidate window. "
-            "Continue with the same query, similarity threshold, filters and limit until "
-            "next_cursor is null."
+            "Omit query to browse in canonical ID order. Text search uses the same frozen project "
+            "configuration and ranking as Python Catalog search. Apply kind and domain filters "
+            "before ranking. Exact ID and path matches come first, followed by complete declared "
+            "aliases, then ordinary relevance hits. Continue with the same query, filters and limit."
         ),
     ),
     Route(
@@ -145,8 +141,8 @@ ROUTES = (
         description=(
             "Requires the reload token (MARIVO_API_RELOAD_TOKEN); the read token returns 403 "
             "forbidden, and a service started without a reload token disables reload. "
-            "Send an empty body to load the Catalog and update vectors for new or changed search "
-            "text. An active load returns 409 catalog_load_in_progress. The service owns the load, "
+            "Send an empty body to load the Catalog and capture its search settings. "
+            "An active load returns 409 catalog_load_in_progress. The service owns the load, "
             "which continues after a client disconnect until its deadline. Saved results remain fixed."
         ),
     ),
@@ -601,15 +597,8 @@ def _schemas() -> dict[str, JsonObject]:
                 loaded_at=nullable(DATETIME),
                 version=nullable(STRING),
                 search=record(
-                    mode={"type": "string", "const": "vector"},
+                    mode=nullable({"enum": ["lexical", "hybrid"]}),
                     state={"enum": ["building", "ready", "failed"]},
-                    index_build_ms=nullable(
-                        {
-                            "type": "number",
-                            "minimum": 0,
-                            "description": "Index preparation after the Catalog document projection.",
-                        }
-                    ),
                 ),
             ),
         ),
@@ -660,17 +649,8 @@ QUERY_SCHEMAS: dict[str, JsonObject] = {
         "maxLength": MAX_SEARCH_QUERY_LENGTH,
         "pattern": r"\S",
         "description": (
-            "Printable text for vector search over IDs, paths, names, business definitions "
-            "and aliases. Requires a configured Granite model. Leading and trailing spaces "
-            "are trimmed."
+            "Printable text for the project's Catalog search. Leading and trailing spaces are trimmed."
         ),
-    },
-    "min_similarity": {
-        "type": "number",
-        "minimum": 0,
-        "maximum": 1,
-        "default": DEFAULT_SEARCH_MIN_SIMILARITY,
-        "description": "Minimum cosine similarity for vector candidates. Requires query.",
     },
     "limit": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20},
     "cursor": {"type": "string", "minLength": 1, "maxLength": 16384},

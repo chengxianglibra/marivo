@@ -27,7 +27,6 @@ from marivo.semantic.catalog_entries import (
     CatalogFilters,
     CatalogPage,
     CatalogScope,
-    EntityDefinition,
     FieldDefinition,
     MetricContributionClockBinding,
     MetricDefinition,
@@ -253,6 +252,7 @@ def build_search_documents(
                     _catalog_definition.context_for(catalog, domain_ref).business_definition or "",
                 )
             )
+        # Entity expressions can include private source locations.
         if isinstance(definition, MetricDefinition):
             fields.extend((("formula", definition.formula), ("unit", definition.unit or "")))
             fields.extend(("condition", item) for item in definition.conditions)
@@ -265,8 +265,6 @@ def build_search_documents(
                 for item in definition.time_bindings
                 if isinstance(item, MetricContributionClockBinding)
             )
-        elif isinstance(definition, EntityDefinition):
-            fields.append(("expression", definition.expression))
         elif isinstance(definition, FieldDefinition):
             fields.extend((("expression", definition.expression), ("unit", definition.unit or "")))
         for dependency in dependencies.get(ref, ()):

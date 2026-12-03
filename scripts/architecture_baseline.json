@@ -5,8 +5,6 @@
     "marivo.analysis:_initialize_public: import_module('marivo.analysis._public')": "Initialize the analysis facade only when a deferred export is requested.",
     "marivo.datasource.engines:_load_profile: import_module(f'marivo.datasource.engines.{backend_type}')": "Load one provider from the closed EngineProfile registry.",
     "marivo.introspection.live.reflect:import_registered_callable: import_module(module_name)": "Resolve the module from a registered Help callable path.",
-    "marivo.server.granite_search:GraniteEncoder._load_engine: importlib.import_module('onnxruntime')": "Load the optional Granite ONNX runtime only when encoding is requested.",
-    "marivo.server.granite_search:GraniteEncoder._load_engine: importlib.import_module('tokenizers')": "Load the optional Granite tokenizer only when encoding is requested.",
     "marivo:__getattr__: import_module('marivo._help')": "Load the Help coordinator on its first explicit public lookup."
   },
   "ARCH004": {},

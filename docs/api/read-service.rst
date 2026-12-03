@@ -18,15 +18,13 @@ default RangeIndex. No Session, Catalog, sources, HTTP dependencies or state
 creation are involved. Files close before return. Memory grows with the complete
 result; reads never recompute missing or corrupt snapshots.
 
-Install ``marivo[api]`` for the HTTP and vector search runtimes and configure
-``MARIVO_API_TOKEN``.
+Install ``marivo[api]`` for HTTP and configure ``MARIVO_API_TOKEN``.
 
 .. code-block:: sh
 
    marivo serve --project-root /path/to/project --port 0
 
-Marivo prepares the model files before the listener starts. The JSON readiness
-receipt reports ``api_version: 2``. All business requests use
+The JSON readiness receipt reports ``api_version: 2``. All business requests use
 Bearer authentication. ``GET /v2/openapi.json`` owns complete protocol schemas.
 Read Frames with ``/v2/stores/{store_id}/sessions/{session_id}/frames/{artifact_id}``
 and tables with ``/v2/dataframes/{result_id}``. The Store identity must match.
@@ -38,38 +36,23 @@ values and never execute producers, load the Catalog or query sources. Tables
 retain physical schema and data; Frames additionally retain semantic metadata.
 The plugin owns reports, text and refresh execution.
 
-Browse current semantic summaries with ``GET /v2/semantic/objects``. Add an optional
-URL-encoded UTF-8 ``query`` for vector search over IDs, paths, names, business
-definitions and authored aliases. Use at most 512 decoded printable characters with
-at least one non-whitespace character. The optional ``kind`` and ``domain`` filters
-apply before ranking. Search pages cover up to 30 vector candidates with cosine
-similarity at or above 0.6 by default. With ``query``, set ``min_similarity`` from
-0 through 1 to use a different cutoff. Exact ID or path matches come first and
-can fall outside that window. Browse and search use the same summary response.
-Pass ``next_cursor`` as ``cursor`` with the same query, similarity cutoff, filters and ``limit``
-(1 through 100, default 20). A cursor from another selection or snapshot returns
-``409 invalid_cursor``.
+Browse current semantic summaries with ``GET /v2/semantic/objects``. Add an
+optional URL-encoded UTF-8 ``query`` with at most 512 decoded printable characters
+and at least one non-whitespace character. Optional ``kind`` and ``domain``
+filters apply before ranking. Text searches share the Python Catalog ranking.
+Exact canonical IDs and paths rank first, followed by complete declared aliases
+and then ordinary relevance hits. Browse and search use the same summary response.
 
-By default, startup verifies the pinned Granite 97M multilingual R2 INT8 ONNX
-model and tokenizer against their SHA-256 checksums and downloads missing or
-invalid files. Projects and restarts share the model cache. The root defaults to
-``~/.cache/marivo/models``, or ``$XDG_CACHE_HOME/marivo/models`` when set. Override
-it with ``MARIVO_VECTOR_MODEL_CACHE_DIR``.
+Text search defaults to lexical. For hybrid search, configure
+``[semantic.search]`` and ``[semantic.search.relevance]`` in the project, install
+``marivo[semantic-search]`` and prepare the pinned models locally. Hybrid
+models load on demand. A failed text search returns ``422 catalog_search_failed``.
+``GET /v2/info`` reports snapshot readiness and the captured mode in
+``catalog.search``.
 
-For offline provisioning, use ``--experimental-granite-model PATH`` with a local
-Granite INT8 ``.onnx`` or ``.ort`` export and a sibling ``tokenizer.json``.
-Marivo exits before listener readiness if runtime dependencies are missing or
-it cannot prepare the managed files. The index prewarms asynchronously.
-``GET /v2/info`` exposes its state and build time in ``catalog.search``.
-
-``POST /v2/semantic/reload`` loads a fresh Catalog. It matches canonical IDs,
-reuses vectors with identical search text, encodes new or changed text, and drops
-removed objects. A successful reload publishes the Catalog and index together.
-
-``--experimental-granite-cache-dir`` persists row fingerprints and vectors. On
-restart with a compatible archive, Marivo reuses matching rows and encodes only
-new or changed text. Removed rows are omitted from the new archive. If every
-current row is reusable, the first text search initializes the encoder.
+Pass ``next_cursor`` as ``cursor`` with the same query, filters and ``limit``
+(1 through 100, default 20). An invalid cursor returns ``409 invalid_cursor``.
+A text cursor requires the same search configuration and intact cached ranking.
 
 Read details with ``GET /v2/semantic/objects/{id}`` and navigate links with
 ``GET /v2/semantic/objects/{id}/related?relation=dependencies`` or ``dependents``.
@@ -85,10 +68,10 @@ no references.
 
 The service loads the Catalog in a fresh interpreter without querying business
 sources. ``GET /v2/info`` reports its load status. Send an empty body to
-``POST /v2/semantic/reload`` to load edited models and atomically replace the snapshot.
-Failure retains the previous snapshot; an active load returns
-``409 catalog_load_in_progress``. Reload invalidates old Catalog cursors and never
-changes saved results. No script endpoints, current-result aliases or HTTP v1
+``POST /v2/semantic/reload`` to atomically replace the snapshot and its search
+settings. Failure retains the previous snapshot. An active load returns
+``409 catalog_load_in_progress``. Reload leaves saved results intact.
+No script endpoints, current-result aliases or HTTP v1
 compatibility routes are provided.
 
 TLS, exact-origin CORS, response budgets and read deadlines are configured through

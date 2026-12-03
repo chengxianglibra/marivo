@@ -37,7 +37,6 @@ _TOKEN = "test-admin-token"
 _RELOAD_TOKEN = "test-reload-token"
 _DEFAULT = "<default bearer>"
 _ORIGIN = "https://analysis.example.test"
-_MANAGED_MODEL_DIR = ".test-granite"
 
 
 # Independent JSON client. Tests validate decoded fields against the published
@@ -59,19 +58,14 @@ class Request(Protocol):
 
 
 def _serve_command(root: Path, *args: str, setup: str = "") -> list[str]:
-    model = root / _MANAGED_MODEL_DIR / "model.onnx"
-    script = "\n".join(
-        (
-            f"managed_model_path = {str(model)!r}",
-            _GRANITE_SETUP,
-            setup,
-            'runpy.run_module("marivo", run_name="__main__")',
-        )
+    arguments = (
+        ["-c", f'import runpy\n{setup}\nrunpy.run_module("marivo", run_name="__main__")']
+        if setup
+        else ["-m", "marivo"]
     )
     return [
         sys.executable,
-        "-c",
-        script,
+        *arguments,
         "serve",
         "--project-root",
         str(root),
@@ -453,81 +447,14 @@ def _models(root: Path, text: str, *, bad: bool = False, slow: bool = False) -> 
     )
 
 
-# Keep model preparation and encoding offline while exercising the real CLI, Catalog and ranking.
-_GRANITE_SETUP = """
-import runpy
-from pathlib import Path
-import numpy as np
-from marivo.server import command, granite_model, granite_search
-
-find_spec = command.find_spec
-command.find_spec = lambda name: object() if name in ("onnxruntime", "tokenizers") else find_spec(name)
-
-def prepare_managed_model():
-    model = Path(managed_model_path)
-    model.parent.mkdir(exist_ok=True)
-    model.write_bytes(b"managed model")
-    model.with_name("tokenizer.json").write_text("{}", encoding="utf-8")
-    return model
-
-granite_model.prepare_granite_model = prepare_managed_model
-
-class Encoder:
-    dimensions = 384
-
-    def __init__(self, path, *, asset_fingerprint=None):
-        self.failure = path.with_name("fail-index")
-        self.model_fingerprint = asset_fingerprint
-
-    def encode_texts(self, texts):
-        result = np.zeros((len(texts), 384), dtype=np.float32)
-        for row, text in enumerate(texts):
-            if text.startswith("id: ") and self.failure.exists():
-                raise ValueError("index build failure witness")
-            if text.startswith("id: metric:sales.total\\n"):
-                result[row, 0] = 0.9
-                result[row, 1] = 0.19 ** 0.5
-            elif text == "money received" or text.startswith("id: dimension:sales.events.category_"):
-                result[row, 0] = 1
-            elif text == "trip distance":
-                # Cosine scores are 0.864 for total and about 0.722 for all_amount.
-                result[row, 0] = 0.96
-                result[row, 3] = 0.28
-            elif text.startswith("id: metric:sales.all_amount\\n"):
-                result[row, 0] = 0.5
-                result[row, 3] = 0.75 ** 0.5
-            elif text in ("sales.total", "metric:sales.total"):
-                result[row, 3] = 1
-            elif "private-source-token" in text:
-                result[row, 5] = 1
-            elif text == "after" or (
-                text.startswith("id: measure:sales.events.amount\\n")
-                and "\\nbusiness_definition: after" in text
-            ):
-                result[row, 6] = 1
-            else:
-                result[row, 4 if text.startswith("id: ") else 2] = 1
-        return result
-
-granite_search.GraniteEncoder = Encoder
-granite_search.version = lambda name: "test-runtime"
-"""
-
-
-def _ready_search(request: Request) -> Document:
+def _ready_search(request: Request, mode: str) -> None:
     deadline = monotonic() + 20
     info = _ok(request("/v2/info"))
     while info["catalog"]["search"]["state"] == "building" and monotonic() < deadline:
         sleep(0.05)
         info = _ok(request("/v2/info"))
-    catalog: object = info["catalog"]
-    assert isinstance(catalog, dict)
-    search = catalog["search"]
-    assert search["state"] == "ready"
-    assert search["mode"] == "vector"
-    assert search["index_build_ms"] >= 0
+    assert info["catalog"]["search"] == {"mode": mode, "state": "ready"}
     _schema(_ok(request("/v2/openapi.json")), "Info", info)
-    return catalog
 
 
 def _search_ids(request: Request, query: str, kind: str = "metric") -> list[str]:
@@ -535,269 +462,147 @@ def _search_ids(request: Request, query: str, kind: str = "metric") -> list[str]
     return [item["id"] for item in _ok(request(url))["items"]]
 
 
-def test_managed_vector_search_prewarms_http_catalog(tmp_path: Path) -> None:
-    _models(tmp_path, "Event amount")
-    cache = tmp_path / "matrix-cache"
-    with server(tmp_path, "--experimental-granite-cache-dir", str(cache)) as request:
-        _ready_search(request)
-        assert _search_ids(request, "money received") == ["metric:sales.total"]
-        assert len(list(cache.glob("*.npz"))) == 1
-    assert (tmp_path / _MANAGED_MODEL_DIR / "model.onnx").is_file()
-
-
-def test_granite_search_is_vector_only_and_paginates_one_snapshot(tmp_path: Path) -> None:
-    _models(tmp_path, "before")
-    with server(tmp_path) as request:
-        _ready_search(request)
-        assert _search_ids(request, "All event revenue") == []
-        assert _search_ids(request, "money received") == ["metric:sales.total"]
-        assert _search_ids(request, "money received", "entity") == []
-        assert _search_ids(request, "private-source-token", "entity") == []
-        assert _search_ids(request, "metric:sales.total") == [
-            "metric:sales.total",
-            "metric:sales.all_amount",
-        ]
-
-        objects = "/v2/semantic/objects"
-        trip_query = objects + "?kind=metric&query=trip%20distance"
-        default = _ok(request(trip_query))
-        stricter = _ok(request(trip_query + "&min_similarity=0.75"))
-        assert [item["id"] for item in default["items"]] == [
-            "metric:sales.total",
-            "metric:sales.all_amount",
-        ]
-        assert [item["id"] for item in stricter["items"]] == ["metric:sales.total"]
-        wider = _ok(request(objects + "?query=money+received&kind=metric&min_similarity=0.5"))
-        assert [item["id"] for item in wider["items"]] == [
-            "metric:sales.total",
-            "metric:sales.all_amount",
-        ]
-        for suffix in (
-            "?min_similarity=0.5",
-            "?query=amount&min_similarity=nan",
-            "?query=amount&min_similarity=-0.01",
-            "?query=amount&min_similarity=1.01",
-        ):
-            error = _error(request(objects + suffix), 400, "invalid_parameter")
-            assert error["location"] == "min_similarity"
-
-        search = {"query": "sales.total", "kind": "metric", "domain": "sales", "limit": 1}
-        search_url = objects + "?" + urlencode(search)
-        ranked = _ok(request(search_url))
-        spec = _ok(request("/v2/openapi.json"))
-        _schema(spec, "ObjectDirectory", ranked)
-        threshold = next(
-            parameter
-            for parameter in spec["paths"][objects]["get"]["parameters"]
-            if parameter["name"] == "min_similarity"
+def test_http_catalog_search_uses_lexical_order_and_snapshot_cursor(tmp_path: Path) -> None:
+    _models(tmp_path, "Before adjustment")
+    with (tmp_path / "marivo.toml").open("a", encoding="utf-8") as project:
+        project.write("\n[semantic.search]\ncandidate_window = 1\n")
+    with (tmp_path / "models/semantic/sales/events.py").open("a", encoding="utf-8") as model:
+        model.write(
+            "ms.dimension_column(name='settled_proceeds', entity=events, column='amount')\n"
         )
-        assert threshold["schema"]["default"] == 0.6
-        # The exact path outranks an object with a strictly higher vector score.
-        assert [item["id"] for item in ranked["items"]] == ["metric:sales.total"]
-        assert ranked["has_more"] is True
-        continuation_params = {**search, "cursor": ranked["next_cursor"]}
-        next_ranked = _ok(request(objects + "?" + urlencode(continuation_params)))
-        assert [item["id"] for item in next_ranked["items"]] == ["metric:sales.all_amount"]
-        assert next_ranked["has_more"] is False and next_ranked["next_cursor"] is None
-        trimmed = {**continuation_params, "query": " sales.total "}
-        assert _ok(request(objects + "?" + urlencode(trimmed))) == next_ranked
+    objects = "/v2/semantic/objects"
+    with server(tmp_path) as request:
+        _ready_search(request, "lexical")
+        unfiltered = _ok(request(objects + "?query=Settled+proceeds"))
+        assert [item["id"] for item in unfiltered["items"]] == [
+            "dimension:sales.events.settled_proceeds"
+        ]
+        assert _search_ids(request, "Settled proceeds") == ["metric:sales.total"]
+        assert _search_ids(request, "  All event revenue  ") == ["metric:sales.all_amount"]
+        assert _search_ids(request, "All event revenue", "entity") == []
+        assert _search_ids(request, "private-source-token", "entity") == []
+        assert _search_ids(request, "private-storage-name", "datasource") == []
+
+        query = {"query": "sales.total", "kind": "metric", "domain": "sales", "limit": 1}
+        first_url = objects + "?" + urlencode(query)
+        first = _ok(request(first_url))
+        _schema(_ok(request("/v2/openapi.json")), "ObjectDirectory", first)
+        assert [item["id"] for item in first["items"]] == ["metric:sales.total"]
+        follow = {**query, "cursor": first["next_cursor"]}
+        next_page = _ok(request(objects + "?" + urlencode(follow)))
+        assert [item["id"] for item in next_page["items"]] == ["metric:sales.all_amount"]
+        assert next_page["has_more"] is False and next_page["next_cursor"] is None
+        _ok(request("/v2/semantic/reload", method="POST"))
+        assert _ok(request(objects + "?" + urlencode(follow))) == next_page
+
         for changed in (
-            {**continuation_params, "query": "sales total"},
-            {**continuation_params, "min_similarity": 0.5},
-            {**continuation_params, "limit": 2},
-            {key: value for key, value in continuation_params.items() if key != "kind"},
-            {key: value for key, value in continuation_params.items() if key != "domain"},
+            {**follow, "query": "sales total"},
+            {**follow, "limit": 2},
+            {key: value for key, value in follow.items() if key != "kind"},
+            {key: value for key, value in follow.items() if key != "domain"},
         ):
             _error(request(objects + "?" + urlencode(changed)), 409, "invalid_cursor")
 
         longest_query = "\uff58" * 512
-        assert _ok(request(objects + "?" + urlencode({"query": longest_query})))["items"] == []
-        for query in ("", "  ", longest_query + "x"):
+        assert _search_ids(request, longest_query) == []
+        for invalid_query in ("", "  ", longest_query + "x"):
             error = _error(
-                request(objects + "?" + urlencode({"query": query})), 400, "invalid_parameter"
+                request(objects + "?" + urlencode({"query": invalid_query})),
+                400,
+                "invalid_parameter",
             )
             assert error["location"] == "query"
 
-        assert _search_ids(request, "after", "measure") == []
-        _models(tmp_path, "after")
+        _models(tmp_path, "Updated adjustment")
         _ok(request("/v2/semantic/reload", method="POST"))
-        assert _search_ids(request, "after", "measure") == ["measure:sales.events.amount"]
-        _error(request(objects + "?" + urlencode(continuation_params)), 409, "invalid_cursor")
-        assert _ok(request(search_url))["items"] == ranked["items"]
-        assert not (tmp_path / ".marivo/semantic/search").exists()
+        assert _search_ids(request, "Updated adjustment", "measure") == [
+            "measure:sales.events.amount"
+        ]
+        _error(request(objects + "?" + urlencode(follow)), 409, "invalid_cursor")
 
 
-def test_object_search_filters_before_the_vector_candidate_window(tmp_path: Path) -> None:
-    _models(tmp_path, "Event amount")
-    model = tmp_path / "models/semantic/sales/events.py"
-    with model.open("a", encoding="utf-8") as stream:
-        for index in range(31):
-            stream.write(
-                f"ms.dimension_column(name='category_{index}', entity=events, column='amount')\n"
-            )
-
-    url = "/v2/semantic/objects?query=money+received&limit=100"
-    with server(tmp_path) as request:
-        page = _ok(request(url))
-        assert len(page["items"]) == 30
-        assert {item["kind"] for item in page["items"]} == {"dimension"}
-        assert page["next_cursor"] is None
-        filtered = _ok(request(url + "&kind=metric"))
-        assert [item["id"] for item in filtered["items"]] == ["metric:sales.total"]
-        assert _ok(request(url + "&domain=missing"))["items"] == []
+def _configure_hybrid(root: Path, minimum: float) -> None:
+    (root / "marivo.toml").write_text(
+        '[project]\nname = "service-test"\n'
+        '[semantic.search]\nmode = "hybrid"\nembedding_model = "test/local"\n'
+        f'embedding_revision = "{"a" * 40}"\n'
+        '[semantic.search.relevance]\ncalibration_id = "http-test"\n'
+        f"min_similarity = {minimum}\n",
+        encoding="utf-8",
+    )
 
 
-def _record_document_encodings(trace: Path) -> str:
-    return f"""
-import json
+_SEARCH_ENCODER = """
+import numpy as np
+from marivo.semantic.search import sentence_transformers_backend as backend
 
-original_encode = Encoder.encode_texts
+class Tokenizer:
+    def __call__(self, texts, **kwargs):
+        return {"input_ids": [list(range(len(text.split()) + 2)) for text in texts]}
 
-def record_documents(self, texts):
-    documents = [text for text in texts if text.startswith("id: ")]
-    if documents:
-        with Path({str(trace)!r}).open("a", encoding="utf-8") as stream:
-            stream.writelines(json.dumps(document) + "\\n" for document in documents)
-    return original_encode(self, texts)
+class Encoder:
+    tokenizer = Tokenizer()
+    max_seq_length = 512
 
-Encoder.encode_texts = record_documents
+    def encode(self, texts, **kwargs):
+        vectors = []
+        for text in texts:
+            if text in {"buying intent", "unrelated intent"}:
+                vectors.append((1.0, 0.0))
+            elif "Settled proceeds" in text:
+                vectors.append((0.8, 0.6))
+            else:
+                vectors.append((0.0, 1.0))
+        return np.array(vectors, dtype=np.float32)
+
+def load_encoder(model, revision):
+    assert (model, revision) == ("test/local", "a" * 40)
+    return Encoder()
+
+backend._load_encoder = load_encoder
 """
 
 
-def test_granite_reload_encodes_only_new_or_changed_documents(tmp_path: Path) -> None:
-    _models(tmp_path, "before")
-    model = tmp_path / "models/semantic/sales/events.py"
-    trace = tmp_path / "encoded-documents.jsonl"
-    with server(tmp_path, setup=_record_document_encodings(trace)) as request:
-        _ready_search(request)
-        assert _search_ids(request, "after", "measure") == []
-        trace.write_text("", encoding="utf-8")
-
-        with model.open("a", encoding="utf-8") as stream:
-            stream.write("# The search text stays the same.\n")
-        _ok(request("/v2/semantic/reload", method="POST"))
-        assert trace.read_text(encoding="utf-8") == ""
-
-        _models(tmp_path, "after")
-        with model.open("a", encoding="utf-8") as stream:
-            stream.write(
-                "ms.dimension_column(name='category_new', entity=events, column='amount')\n"
-            )
-        _ok(request("/v2/semantic/reload", method="POST"))
-        assert sorted(
-            json.loads(line) for line in trace.read_text(encoding="utf-8").splitlines()
-        ) == [
-            "id: dimension:sales.events.category_new\npath: sales.events.category_new\nname: category_new",
-            "id: measure:sales.events.amount\npath: sales.events.amount\nname: amount\nbusiness_definition: after",
-        ]
-        assert _search_ids(request, "money received", "dimension") == [
-            "dimension:sales.events.category_new"
-        ]
-        assert _search_ids(request, "money received") == ["metric:sales.total"]
-        assert _search_ids(request, "after", "measure") == ["measure:sales.events.amount"]
-
-        trace.write_text("", encoding="utf-8")
-        _models(tmp_path, "after")
-        _ok(request("/v2/semantic/reload", method="POST"))
-        assert trace.read_text(encoding="utf-8") == ""
-        assert _search_ids(request, "money received", "dimension") == []
-        assert _search_ids(request, "money received") == ["metric:sales.total"]
-        assert _search_ids(request, "after", "measure") == ["measure:sales.events.amount"]
-
-
-def test_failed_granite_rebuild_retains_vector_search(tmp_path: Path) -> None:
+def test_http_catalog_search_uses_project_hybrid_ranking_and_cache(tmp_path: Path) -> None:
     _models(tmp_path, "Event amount")
-    with server(tmp_path) as request:
-        catalog = _ready_search(request)
-        assert _search_ids(request, "money received") == ["metric:sales.total"]
-        search = {"query": "sales.total", "kind": "metric", "limit": 1}
-        objects = "/v2/semantic/objects?"
-        first = _ok(request(objects + urlencode(search)))
-        _models(tmp_path, "after")
-        fail_index = tmp_path / _MANAGED_MODEL_DIR / "fail-index"
-        fail_index.touch()
-        failure = _error(request("/v2/semantic/reload", method="POST"), 422, "catalog_load_failed")
-        assert failure["location"] == "catalog.search"
-        assert _ok(request("/v2/info"))["catalog"] == catalog
-        assert _search_ids(request, "money received") == ["metric:sales.total"]
-        assert _search_ids(request, "after", "measure") == []
-        continued = _ok(request(objects + urlencode({**search, "cursor": first["next_cursor"]})))
-        assert [item["id"] for item in continued["items"]] == ["metric:sales.all_amount"]
-        fail_index.unlink()
+    _configure_hybrid(tmp_path, 0.7)
+    with server(tmp_path, setup=_SEARCH_ENCODER) as request:
+        _ready_search(request, "hybrid")
+        assert _search_ids(request, "buying intent") == ["metric:sales.total"]
+        python_page = ms.load(workspace_dir=tmp_path).search("buying intent", kind="metric")
+        assert [item.id for item in python_page.items] == ["metric:sales.total"]
+
+        _configure_hybrid(tmp_path, 0.9)
+        assert _search_ids(request, "unrelated intent") == ["metric:sales.total"]
         _ok(request("/v2/semantic/reload", method="POST"))
-        assert _search_ids(request, "after", "measure") == ["measure:sales.events.amount"]
+        assert _search_ids(request, "buying intent") == []
+        assert _search_ids(request, "All event revenue") == ["metric:sales.all_amount"]
 
 
-def test_granite_cache_reuses_document_vectors_across_service_processes(tmp_path: Path) -> None:
-    _models(tmp_path, "before")
-    events = tmp_path / "models/semantic/sales/events.py"
-    with events.open("a", encoding="utf-8") as stream:
-        stream.write(
-            "ms.dimension_column(name='category_legacy', entity=events, column='amount')\n"
+def test_unavailable_hybrid_model_leaves_catalog_available(tmp_path: Path) -> None:
+    _models(tmp_path, "Event amount")
+    _configure_hybrid(tmp_path, 0.7)
+    setup = """
+from marivo.semantic.search import sentence_transformers_backend as backend
+
+def unavailable(model, revision):
+    raise OSError("local model path witness")
+
+backend._load_encoder = unavailable
+"""
+    with server(tmp_path, setup=setup) as request:
+        _ready_search(request, "hybrid")
+        error = _error(
+            request("/v2/semantic/objects?query=Settled+proceeds"),
+            422,
+            "catalog_search_failed",
         )
-    model = tmp_path / "model.onnx"
-    model.write_bytes(b"model fingerprint witness")
-    model.with_name("tokenizer.json").write_text("{}", encoding="utf-8")
-    args = (
-        "--experimental-granite-model",
-        str(model),
-        "--experimental-granite-cache-dir",
-        str(tmp_path / "index-cache"),
-    )
-    trace = tmp_path / "encoded-documents.jsonl"
-    setup = _record_document_encodings(trace)
-    with server(tmp_path, *args, setup=setup) as request:
-        _ready_search(request)
-        assert _search_ids(request, "money received", "dimension") == [
-            "dimension:sales.events.category_legacy"
-        ]
-        assert _search_ids(request, "money received") == ["metric:sales.total"]
-        assert _search_ids(request, "after", "measure") == []
-
-    # Replace the old dimension and update the measure while the service is stopped.
-    _models(tmp_path, "after")
-    with events.open("a", encoding="utf-8") as stream:
-        stream.write(
-            "ms.dimension_column(name='category_revenue', entity=events, column='amount')\n"
+        assert error["location"] == "catalog.search"
+        assert "local model path witness" not in json.dumps(error)
+        assert _ok(request("/v2/semantic/objects?kind=metric"))["items"]
+        assert _ok(request("/v2/semantic/objects/metric%3Asales.total"))["id"] == (
+            "metric:sales.total"
         )
-    trace.write_text("", encoding="utf-8")
-    with server(tmp_path, *args, setup=setup) as request:
-        _ready_search(request)
-        assert sorted(
-            json.loads(line) for line in trace.read_text(encoding="utf-8").splitlines()
-        ) == [
-            "id: dimension:sales.events.category_revenue\n"
-            "path: sales.events.category_revenue\nname: category_revenue",
-            "id: measure:sales.events.amount\npath: sales.events.amount\n"
-            "name: amount\nbusiness_definition: after",
-        ]
-        assert _search_ids(request, "money received", "dimension") == [
-            "dimension:sales.events.category_revenue"
-        ]
-        _error(
-            request("/v2/semantic/objects/dimension%3Asales.events.category_legacy"),
-            404,
-            "not_found",
-        )
-        assert _search_ids(request, "after", "measure") == ["measure:sales.events.amount"]
-        assert _search_ids(request, "money received") == ["metric:sales.total"]
-
-    # The restarted service can query vectors persisted by the preceding process.
-    trace.write_text("", encoding="utf-8")
-    (tmp_path / "fail-index").touch()
-    with server(tmp_path, *args, setup=setup) as request:
-        _ready_search(request)
-        assert trace.read_text(encoding="utf-8") == ""
-        assert _search_ids(request, "money received") == ["metric:sales.total"]
-        assert _search_ids(request, "money received", "dimension") == [
-            "dimension:sales.events.category_revenue"
-        ]
-        assert _search_ids(request, "after", "measure") == ["measure:sales.events.amount"]
-        _models(tmp_path, "Updated event amount")
-        failure = _error(request("/v2/semantic/reload", method="POST"), 422, "catalog_load_failed")
-        assert failure["location"] == "catalog.search"
-        assert _search_ids(request, "money received") == ["metric:sales.total"]
-    assert not (tmp_path / _MANAGED_MODEL_DIR).exists()
 
 
 def _assert_catalog_detail_routes(request: Request, spec: Document, endpoint: str) -> None:
@@ -867,7 +672,7 @@ def test_current_catalog_reload_isolated_from_saved_report(tmp_path: Path) -> No
         assert _ok(request("/v2/info"))["catalog"] == {
             "loaded": False,
             "loaded_at": None,
-            "search": {"mode": "vector", "state": "failed", "index_build_ms": None},
+            "search": {"mode": None, "state": "failed"},
             "version": None,
         }
         assert _ok(request(_path(ids))) == report
@@ -1041,7 +846,7 @@ def test_reload_rejects_active_load_then_reads_new_model(
         if initial_method == "GET":
             initial_path = "/v2/semantic/objects"
         else:
-            _ready_search(request)
+            _ready_search(request, "lexical")
             block_catalog_load()
             initial_path = "/v2/semantic/reload"
         pending = pool.submit(request, initial_path, method=initial_method)
@@ -1055,7 +860,7 @@ def test_reload_rejects_active_load_then_reads_new_model(
                 assert info["catalog"] == {
                     "loaded": False,
                     "loaded_at": None,
-                    "search": {"mode": "vector", "state": "building", "index_build_ms": None},
+                    "search": {"mode": None, "state": "building"},
                     "version": None,
                 }
             _models(tmp_path, "after")
@@ -1231,21 +1036,6 @@ def test_tls_cors_and_cli_validation(tmp_path: Path) -> None:
         assert error in failed.stderr.splitlines()[-1], failed.stderr
 
 
-@pytest.mark.parametrize("runtime", ["onnxruntime", "tokenizers"])
-def test_cli_checks_vector_runtime_before_preparing_model(tmp_path: Path, runtime: str) -> None:
-    setup = f"command.find_spec = lambda name: None if name == {runtime!r} else object()"
-    failed = subprocess.run(
-        _serve_command(tmp_path, setup=setup),
-        env={**os.environ, "MARIVO_API_TOKEN": _TOKEN},
-        capture_output=True,
-        text=True,
-        timeout=15,
-    )
-    assert failed.returncode != 0 and failed.stdout == "", failed.stderr
-    assert "marivo[api]" in failed.stderr
-    assert not (tmp_path / _MANAGED_MODEL_DIR).exists()
-
-
 def test_read_timeout_covers_complete_report_and_catalog(tmp_path: Path) -> None:
     ids = _produce(tmp_path)
     _models(tmp_path, "slow", slow=True)
@@ -1270,7 +1060,7 @@ FrameReader.range = delayed
         assert _ok(request("/v2/info"))["catalog"] == {
             "loaded": False,
             "loaded_at": None,
-            "search": {"mode": "vector", "state": "failed", "index_build_ms": None},
+            "search": {"mode": None, "state": "failed"},
             "version": None,
         }
         assert len(_ok(request("/v2/sessions"))["items"]) == 1

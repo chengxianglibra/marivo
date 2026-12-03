@@ -11,19 +11,21 @@ import sys
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from threading import Event
 from time import monotonic
-from typing import Literal, TypedDict, cast
+from typing import TYPE_CHECKING, Literal, TypedDict, cast
 
-from marivo.semantic.spi import SearchDocument
-from marivo.server import granite_search
+from marivo.semantic.errors import CatalogSearchError
+from marivo.server.catalog_projection import read_search_snapshot
 from marivo.server.frames import directory, scope_cursor, unscoped_cursor
-from marivo.server.granite_cache import GraniteCache, fingerprint_model
 from marivo.server.wire import HELP, JsonObject, JsonValue, Limits, ServiceError, stale_cursor
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
+
+    from marivo.semantic.spi import CatalogSearchSnapshot
 
 Relation = Literal["dependencies", "dependents"]
 _SUMMARY_FIELDS = ("id", "kind", "path", "name", "domain", "business_definition")
-_CANDIDATE_WINDOW = 30
 
 
 class _EntryRequired(TypedDict):
@@ -36,31 +38,8 @@ class Entry(_EntryRequired, total=False):
     datasource_properties: JsonObject
 
 
-def _search_document(detail: JsonObject) -> SearchDocument:
-    # Only fields already disclosed by the HTTP detail can contribute to ranking.
-    definition = detail["definition"]
-    assert isinstance(definition, dict)
-    context = definition["context"]
-    assert isinstance(context, dict)
-    aliases = context["aliases"]
-    assert isinstance(aliases, list)
-    domain = detail["domain"]
-    business_definition = detail["business_definition"]
-    return SearchDocument(
-        id=str(detail["id"]),
-        kind=str(detail["kind"]),
-        path=str(detail["path"]),
-        name=str(detail["name"]),
-        domain=domain if isinstance(domain, str) else None,
-        entity=None,
-        fields=(
-            (
-                "business_definition",
-                business_definition if isinstance(business_definition, str) else "",
-            ),
-            *(("alias", alias) for alias in aliases if isinstance(alias, str)),
-        ),
-    )
+def _summaries(entries: Iterable[Entry]) -> list[JsonValue]:
+    return [{name: entry["detail"][name] for name in _SUMMARY_FIELDS} for entry in entries]
 
 
 def not_found() -> ServiceError:
@@ -84,12 +63,11 @@ def _page_offset(cursor: str | None, scope: tuple[object, ...]) -> int:
 
 @dataclass(frozen=True)
 class CatalogSnapshot:
+    root: Path
     key: str
     loaded_at: str
     entries: dict[str, Entry]
-    documents: tuple[SearchDocument, ...]
-    vector_index: granite_search.GraniteIndex
-    index_build_ms: float
+    search: CatalogSearchSnapshot
 
     def objects(
         self,
@@ -99,32 +77,67 @@ class CatalogSnapshot:
         cursor: str | None,
         *,
         query: str | None,
-        min_similarity: float,
     ) -> JsonObject:
-        scope = (self.key, "objects", kind, domain, limit, query, min_similarity)
-        offset = _page_offset(cursor, scope)
-        selected = tuple(
-            (row, document)
-            for row, document in enumerate(self.documents)
-            if (kind is None or document.kind == kind)
-            and (domain is None or document.domain == domain)
-        )
+        scope = (self.key, "objects", kind, domain, limit, query)
+        documents = self.search.documents
         if query is None:
-            matches = [self.entries[document.id] for _, document in selected]
+            offset = _page_offset(cursor, scope)
+            matches = [
+                self.entries[document.id]
+                for document in documents
+                if (kind is None or document.kind == kind)
+                and (domain is None or document.domain == domain)
+            ]
+            page = self._page(matches, limit, offset, scope)
         else:
-            identities = self.vector_index.rank(
-                query, selected, _CANDIDATE_WINDOW, min_similarity=min_similarity
-            )
-            matches = [self.entries[identity] for identity in identities]
-        kinds = sorted({document.kind for document in self.documents})
-        domains = sorted(
-            {document.domain for document in self.documents if document.domain is not None}
-        )
+            page = self._search_page(query, kind, domain, limit, cursor, scope)
+        kinds = sorted({document.kind for document in documents})
+        domains = sorted({doc.domain for doc in documents if doc.domain is not None})
         return {
-            **self._page(matches, limit, offset, scope),
+            **page,
             "kinds": list(kinds),
             "domains": list(domains),
         }
+
+    def _search_page(
+        self,
+        query: str,
+        kind: str | None,
+        domain: str | None,
+        limit: int,
+        cursor: str | None,
+        scope: tuple[object, ...],
+    ) -> JsonObject:
+        token = unscoped_cursor(cursor, *scope) if cursor is not None else None
+        if token is not None and not isinstance(token, str):
+            raise stale_cursor()
+        try:
+            page = self.search.search(
+                self.root, query, kind=kind, domain=domain, entity=None, limit=limit, cursor=token
+            )
+        except CatalogSearchError as error:
+            if error.stage == "cursor":
+                raise stale_cursor() from None
+            logging.getLogger("uvicorn.error").exception("Catalog search failed")
+            repair = {
+                "cache": "Check the service logs and repair the project-local search cache.",
+                "input_length": "Shorten the query or ask the administrator to adjust the model's input budget.",
+            }.get(
+                error.stage,
+                "Check the service logs and project search settings. Prepare the pinned models "
+                "locally and install marivo[semantic-search] for hybrid search.",
+            )
+            raise ServiceError(
+                "catalog_search_failed",
+                "Could not search the current Catalog.",
+                "catalog.search",
+                repair,
+                "semantic.semantic_catalog.search",
+            ) from None
+        next_cursor = (
+            scope_cursor(page.next_cursor, *scope) if page.next_cursor is not None else None
+        )
+        return directory(_summaries(self.entries[hit.id] for hit in page.items), limit, next_cursor)
 
     def detail(self, identity: str) -> JsonObject:
         entry = self.entries.get(identity)
@@ -175,31 +188,19 @@ class CatalogSnapshot:
         if offset and offset >= len(matches):
             raise stale_cursor()
         end = offset + limit
-        items: list[JsonValue] = [
-            {name: entry["detail"][name] for name in _SUMMARY_FIELDS}
-            for entry in matches[offset:end]
-        ]
-        return directory(items, limit, scope_cursor(end, *scope) if end < len(matches) else None)
+        return directory(
+            _summaries(matches[offset:end]),
+            limit,
+            scope_cursor(end, *scope) if end < len(matches) else None,
+        )
 
 
 class CatalogReads:
-    def __init__(
-        self,
-        root: Path,
-        limits: Limits,
-        *,
-        granite_model: Path,
-        granite_cache_dir: Path | None = None,
-    ) -> None:
+    def __init__(self, root: Path, limits: Limits) -> None:
         self.root = root
         self.limits = limits
         self.current: CatalogSnapshot | None = None
         self._task: asyncio.Task[CatalogSnapshot] | None = None
-        self._granite_model = granite_model
-        self._granite_cache_dir = granite_cache_dir
-        self._encoder: granite_search.GraniteEncoder | None = None
-        self._encoder_fingerprint: str | None = None
-        self._closed = Event()
 
     def prewarm(self) -> None:
         if self._task is None:
@@ -218,9 +219,8 @@ class CatalogReads:
             "loaded_at": current.loaded_at if current else None,
             "version": current.key if current else None,
             "search": {
-                "mode": "vector",
+                "mode": current.search.config.mode if current else None,
                 "state": state,
-                "index_build_ms": current.index_build_ms if current else None,
             },
         }
 
@@ -247,7 +247,6 @@ class CatalogReads:
         return await asyncio.shield(task)
 
     async def close(self) -> None:
-        self._closed.set()
         if self._task is not None and not self._task.done():
             self._task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
@@ -259,88 +258,30 @@ class CatalogReads:
             payload = await asyncio.wait_for(self._run_worker(), deadline - monotonic())
             if monotonic() >= deadline:
                 raise asyncio.TimeoutError
+            if "diagnostics" in payload:
+                raise _load_error(payload["diagnostics"])
+            version = payload.get("version")
+            if not isinstance(version, str) or not version.startswith("sha256:"):
+                raise _load_error()
+            # Only the isolated worker emits this closed protocol.
+            entries = cast("list[Entry]", payload["entries"])
+            search = read_search_snapshot(payload["search"])
+            snapshot = CatalogSnapshot(
+                self.root,
+                version,
+                datetime.now(timezone.utc).isoformat(),
+                {str(entry["detail"]["id"]): entry for entry in entries},
+                search,
+            )
         except asyncio.TimeoutError:
             raise self.limits.timed_out("catalog") from None
         except (OSError, ValueError, KeyError):
             logging.getLogger("uvicorn.error").exception("Catalog load failed")
             raise _load_error() from None
-        if "diagnostics" in payload:
-            raise _load_error(payload["diagnostics"])
-        # The isolated worker is the same installed code and emits this closed
-        # protocol after safe projection. No HTTP input is decoded as a snapshot.
-        entries = cast("list[Entry]", payload["entries"])
-        documents = tuple(_search_document(entry["detail"]) for entry in entries)
-        build_started = monotonic()
-        vector_index = await asyncio.to_thread(
-            self._build_vector_index, self._granite_model, documents, deadline
-        )
-        index_build_ms = (monotonic() - build_started) * 1_000
-        version = payload.get("version")
-        if not isinstance(version, str) or not version.startswith("sha256:"):
-            raise _load_error()
-        snapshot = CatalogSnapshot(
-            version,
-            datetime.now(timezone.utc).isoformat(),
-            {str(entry["detail"]["id"]): entry for entry in entries},
-            documents,
-            vector_index=vector_index,
-            index_build_ms=index_build_ms,
-        )
         if monotonic() >= deadline:
             raise self.limits.timed_out("catalog")
         self.current = snapshot
         return snapshot
-
-    def _build_vector_index(
-        self, model: Path, documents: tuple[SearchDocument, ...], deadline: float
-    ) -> granite_search.GraniteIndex:
-
-        def check_budget() -> None:
-            if self._closed.is_set() or monotonic() >= deadline:
-                raise self.limits.timed_out("catalog.search")
-
-        try:
-            check_budget()
-            cache = None
-            fingerprint = None
-            if self._granite_cache_dir is not None:
-                fingerprint = fingerprint_model(model, check_budget=check_budget)
-                if (
-                    self._encoder_fingerprint is not None
-                    and self._encoder_fingerprint != fingerprint
-                ):
-                    raise ValueError("Granite model assets changed. Restart the read service.")
-                cache = GraniteCache(self._granite_cache_dir, self.root)
-            encoder = self._encoder
-            if encoder is None:
-                encoder = (
-                    granite_search.GraniteEncoder(model, asset_fingerprint=fingerprint)
-                    if fingerprint is not None
-                    else granite_search.GraniteEncoder(model)
-                )
-            current = self.current
-            index = granite_search.GraniteIndex.build(
-                encoder,
-                documents,
-                check_budget,
-                cache=cache,
-                previous=current.vector_index if current is not None else None,
-            )
-            self._encoder = encoder
-            self._encoder_fingerprint = fingerprint
-            return index
-        except ServiceError:
-            raise
-        except Exception as exc:
-            logging.getLogger("uvicorn.error").exception("Granite index build failed")
-            raise ServiceError(
-                "catalog_load_failed",
-                "Could not build the experimental Granite search index.",
-                "catalog.search",
-                "Check the service logs, local Granite INT8 model and tokenizer, and optional "
-                "ONNX Runtime and tokenizers dependencies, then retry reload.",
-                HELP,
-            ) from exc
 
     async def _run_worker(self) -> JsonObject:
         env = dict(os.environ)

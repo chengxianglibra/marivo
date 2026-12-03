@@ -134,12 +134,12 @@ from marivo.semantic.runtime_check.preview_scope import (
 )
 from marivo.semantic.runtime_check.resolver import SemanticResolver
 from marivo.semantic.runtime_check.validation import run_validation
-from marivo.semantic.search.catalog_search import search_documents
 from marivo.semantic.search.models import (
     SearchConfig,
     SearchDocument,
 )
 from marivo.semantic.search.settings import load_search_config
+from marivo.semantic.search.snapshot import CatalogSearchSnapshot
 from marivo.telemetry import traced
 
 if TYPE_CHECKING:
@@ -511,17 +511,13 @@ class SemanticCatalog(RenderableResult):
             )
         return definition
 
-    def _search_documents(self) -> tuple[SearchDocument, ...]:
+    def _search_snapshot(self) -> CatalogSearchSnapshot:
         with self._documents_lock:
             documents = self._documents
             if documents is None:
-                documents = self._build_search_documents()
+                documents = build_search_documents(self, self._index)
                 object.__setattr__(self, "_documents", documents)
-            return documents
-
-    def _build_search_documents(self) -> tuple[SearchDocument, ...]:
-
-        return build_search_documents(self, self._index)
+        return CatalogSearchSnapshot(self.definition_fingerprint, self._search_config, documents)
 
     @overload
     def search(
@@ -686,17 +682,14 @@ class SemanticCatalog(RenderableResult):
                 received=kind,
                 hint="Use one exact semantic kind, such as metric or dimension.",
             )
-        result = search_documents(
-            self._search_documents(),
-            workspace_dir=self.workspace_dir,
-            snapshot=self.definition_fingerprint,
-            query=query,
+        result = self._search_snapshot().search(
+            self.workspace_dir,
+            query,
             kind=kind,
             domain=domain,
             entity=entity,
             limit=limit,
             cursor=cursor,
-            config=self._search_config,
         )
         return CatalogPage(
             tuple(self.get(hit.id) for hit in result.items),

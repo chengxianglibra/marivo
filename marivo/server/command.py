@@ -8,7 +8,6 @@ import os
 import re
 import socket
 import ssl
-from importlib.util import find_spec
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -16,7 +15,6 @@ from typing_extensions import override
 
 from marivo._kernel.environment import MARIVO_VERSION
 from marivo._kernel.project import resolve_project_root
-from marivo.server import granite_model as granite_assets
 from marivo.server.http import ReadApplication
 from marivo.server.wire import API_VERSION, Limits
 
@@ -54,8 +52,6 @@ def serve(
     certfile: str | None,
     keyfile: str | None,
     limits: Limits,
-    granite_model: Path | None = None,
-    granite_cache_dir: Path | None = None,
 ) -> None:
     import uvicorn  # noqa: PLC0415 - Only the serve command needs the API extra.
 
@@ -77,21 +73,13 @@ def serve(
     root = resolve_project_root() if project_root is None else project_root.resolve()
     if not root.is_dir():
         raise ValueError("--project-root must be an existing directory.")
-    if granite_model is not None and granite_model.suffix not in (".onnx", ".ort"):
-        raise ValueError("--experimental-granite-model requires an ONNX or ORT model file.")
     allowed_origins = frozenset(map(_origin, origins))
-    if find_spec("onnxruntime") is None or find_spec("tokenizers") is None:
-        raise ValueError("Install the API runtime with pip install 'marivo[api]'.")
-    if granite_model is None:
-        granite_model = granite_assets.prepare_granite_model()
     app = ReadApplication(
         root,
         token.encode("ascii"),
         allowed_origins,
         limits,
         reload_token=None if reload_token is None else reload_token.encode("ascii"),
-        granite_model=granite_model,
-        granite_cache_dir=granite_cache_dir,
     )
     config = uvicorn.Config(
         app,

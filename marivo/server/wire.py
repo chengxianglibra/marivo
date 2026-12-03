@@ -30,6 +30,7 @@ ErrorCode: TypeAlias = (
         "method_not_allowed",
         "catalog_load_failed",
         "catalog_load_in_progress",
+        "catalog_search_failed",
     ]
 )
 API_VERSION = 2
@@ -41,6 +42,7 @@ STATUS: dict[ErrorCode, int] = {
     "method_not_allowed": 405,
     "catalog_load_failed": 422,
     "catalog_load_in_progress": 409,
+    "catalog_search_failed": 422,
     "invalid_parameter": 400,
     "unauthorized": 401,
     "forbidden": 403,

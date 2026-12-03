@@ -116,9 +116,7 @@ from marivo.semantic.runtime_check.physical_contracts import (
     time_type_issue,
     validate_bound_field,
 )
-from marivo.semantic.search.documents import exact_identity_matches
-from marivo.semantic.search.models import SearchDocument
-from marivo.semantic.search.protocol import EmbeddingBackend, rank_similarity, valid_embedding_shape
+from marivo.semantic.search.snapshot import CatalogSearchSnapshot
 from marivo.semantic.state_consumption import consume_metric_in_state
 from marivo.semantic.static_check.dimensions import normalize_target_dimension
 from marivo.semantic.static_check.registry import Registry
@@ -156,12 +154,18 @@ def catalog_state(catalog: SemanticCatalog) -> CompiledSemanticState:
     return lookup_state(catalog)
 
 
+def catalog_search_snapshot(catalog: SemanticCatalog) -> CatalogSearchSnapshot:
+    """Capture Catalog's documents and frozen settings for the read service."""
+    return catalog._search_snapshot()  # noqa: SLF001 - The Catalog owns the complete search snapshot.
+
+
 def iter_catalog_entries(catalog: SemanticCatalog) -> Iterable[SemanticObject]:
     """Visit the entries captured by this Catalog, in index order."""
     return require_catalog_index(catalog).entries()
 
 
 __all__ = [
+    "CatalogSearchSnapshot",
     "CompiledExpressionSidecar",
     "CompiledSemanticState",
     "DateParse",
@@ -169,7 +173,6 @@ __all__ = [
     "DefinitionResolver",
     "DependencyContext",
     "DimensionExpression",
-    "EmbeddingBackend",
     "ExpressionCarrier",
     "FieldExpression",
     "HourPrefixParse",
@@ -183,7 +186,6 @@ __all__ = [
     "ResolvedEntity",
     "RowPredicate",
     "SampleIntervalIR",
-    "SearchDocument",
     "SemanticParse",
     "SnapshotVersioningIR",
     "SourceLocation",
@@ -208,6 +210,7 @@ __all__ = [
     "bind_predicate_in_state",
     "build_compiled_state",
     "catalog_entity_identity",
+    "catalog_search_snapshot",
     "catalog_state",
     "consume_field",
     "consume_metric",
@@ -216,7 +219,6 @@ __all__ = [
     "effective_source_timezone",
     "entity_exact",
     "evaluate_expression_body",
-    "exact_identity_matches",
     "expression_recipe",
     "expression_role",
     "finish_nullable_sum",
@@ -240,7 +242,6 @@ __all__ = [
     "numeric_binary",
     "numeric_failure",
     "path",
-    "rank_similarity",
     "ratio_unit",
     "recipe_duration",
     "rename_deferred_slots",
@@ -254,7 +255,6 @@ __all__ = [
     "time_derivation_step",
     "time_type_issue",
     "unit_state",
-    "valid_embedding_shape",
     "validate_bound_field",
     "validate_context",
 ]

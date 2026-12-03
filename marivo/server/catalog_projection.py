@@ -6,8 +6,11 @@ import json
 import os
 import re
 import sys
+from dataclasses import asdict
 from pathlib import Path
 from typing import TYPE_CHECKING, BinaryIO
+
+from pydantic import TypeAdapter
 
 from marivo.datasource.spi import TableSourceIR
 from marivo.semantic import (
@@ -21,10 +24,22 @@ from marivo.semantic import (
     load,
 )
 from marivo.semantic.errors import ErrorKind, SemanticLoadFailed
-from marivo.semantic.spi import iter_catalog_entries, serialize_catalog_json_value
+from marivo.semantic.spi import (
+    CatalogSearchSnapshot,
+    catalog_search_snapshot,
+    iter_catalog_entries,
+    serialize_catalog_json_value,
+)
 
 if TYPE_CHECKING:
     from marivo.server.wire import JsonObject, JsonValue
+
+_SEARCH_SNAPSHOT = TypeAdapter(CatalogSearchSnapshot)
+
+
+def read_search_snapshot(value: JsonValue) -> CatalogSearchSnapshot:
+    return _SEARCH_SNAPSHOT.validate_python(value)
+
 
 DEFINITION_FIELDS: dict[type[object], str] = {
     DatasourceDefinition: "context backend_type wall_clock_timezone entities",
@@ -179,7 +194,10 @@ def _catalog(root: Path, output: BinaryIO, maximum: int) -> None:
             projected["datasource_properties"] = _datasource_properties(entry.definition)
         for part in encoder.iterencode(projected):
             write(part)
-    write("]}")
+    write('],"search":')
+    for part in encoder.iterencode(asdict(catalog_search_snapshot(catalog))):
+        write(part)
+    write("}")
 
 
 class _CatalogTooLargeError(Exception):

@@ -224,16 +224,6 @@ def _command_parser() -> tuple[argparse.ArgumentParser, argparse.ArgumentParser]
     serve_parser.add_argument("--ssl-certfile", help="TLS PEM certificate chain")
     serve_parser.add_argument("--ssl-keyfile", help="TLS PEM private key")
     serve_parser.add_argument(
-        "--experimental-granite-model",
-        type=Path,
-        help="Use a local Granite INT8 model for offline provisioning",
-    )
-    serve_parser.add_argument(
-        "--experimental-granite-cache-dir",
-        type=Path,
-        help="Persist Granite document vectors for incremental updates across restarts",
-    )
-    serve_parser.add_argument(
         "--allow-origin", action="append", default=[], help="Allow one exact browser Origin"
     )
     serve_parser.add_argument(
@@ -251,7 +241,7 @@ def _command_parser() -> tuple[argparse.ArgumentParser, argparse.ArgumentParser]
     serve_parser.epilog = (
         "Set MARIVO_API_TOKEN in the environment for result and semantic reads, and "
         "MARIVO_API_RELOAD_TOKEN (a different token) to allow POST /v2/semantic/reload. "
-        "The default vector search model is prepared at startup. "
+        "Text search uses the project's Catalog search settings. "
         "See marivo help analysis.results.service.http."
     )
 
@@ -309,8 +299,6 @@ def _run_serve(args: argparse.Namespace, serve_parser: argparse.ArgumentParser) 
             certfile=args.ssl_certfile,
             keyfile=args.ssl_keyfile,
             limits=Limits(args.max_response_mib, args.read_timeout_seconds),
-            granite_model=args.experimental_granite_model,
-            granite_cache_dir=args.experimental_granite_cache_dir,
         )
     except ModuleNotFoundError as error:
         if error.name != "uvicorn":

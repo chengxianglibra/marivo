@@ -270,8 +270,9 @@ configured relevance rules. Exact alias hits supplement the final ranking
 without increasing the rerank inputs. A hit added solely by alias equality
 carries a score of zero and empty recall channels.
 
-The HTTP read service includes aliases in its independent vector projection
-and ranks them with its own relevance rules.
+The shared search projection omits Entity source expressions, which can contain
+private file or HTTP locations. Python Catalog details still retain the captured
+expression.
 
 Rebuildable vector, index and fixed-ranking caches live in
 `<project_root>/.marivo/semantic/search/`. Index keys bind the captured documents,
@@ -286,10 +287,10 @@ search state. Readiness and runtime checks own business datasource access.
 Catalog acquisition and browsing use the explicit Python operations above.
 The [project read service](../analysis/read-service.md#read-current-semantic-definitions)
 also exposes a current Catalog snapshot for HTTP object browsing, search, definition
-detail and dependency navigation. Its Granite vector search has an HTTP
-configuration independent of Python Catalog search. Explicit
-reload atomically replaces the snapshot after a successful isolated load.
-Failures retain the previous snapshot.
+detail and dependency navigation. HTTP text search uses the same captured documents,
+project search configuration and ranking as Python Catalog search. An explicit reload
+atomically replaces the snapshot and its search settings after a successful isolated
+load. Failures retain the previous snapshot.
 Saved AnalysisFrame and plain DataFrame reads remain independent of the current Catalog.
 
 ## Validation boundaries
