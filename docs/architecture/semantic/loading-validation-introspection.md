@@ -232,15 +232,28 @@ and queries, and optionally reranks. Input overflow and model failures raise
 structured semantic errors; configured hybrid never silently falls back.
 
 Both recall channels apply explicit filters before their top-k windows. RRF
-combines ranks; canonical identity/path exact matches remain first and survive
-relevance gating within those filters. Similarity does not establish identical
-business meaning or execution authority. Author `ms.ai_context(aliases=[...])`
-for explicit search aliases; aliases do not create alternate identities.
+combines ranks. Within those filters, exact canonical IDs and paths rank first.
+Complete matches to an object's own `ms.ai_context(aliases=[...])` rank next in
+canonical ID order, ahead of ordinary relevance hits. Whole-phrase matching uses
+Unicode NFKC, whitespace folding and case folding. The fixed ranking includes
+every exact alias hit in both modes, independent of candidate windows and
+relevance gates. Shared aliases can match several objects. The first match
+snippet identifies the alias. Follow the result's canonical ID for exact lookup
+and inspect the captured definition to decide whether it fits the question.
+
+The alias text also contributes to embedding and reranking input in hybrid
+mode. Ordinary lexical and vector candidates follow the configured relevance
+rules. Exact alias hits supplement the final ranking without increasing the
+rerank inputs, and model failures still raise structured errors. A hit added
+solely by alias equality carries a score of zero and empty recall channels.
+The HTTP read service includes aliases in its independent vector projection
+and ranks them with its own relevance rules.
 
 Rebuildable vector, index and fixed-ranking caches live in
 `<project_root>/.marivo/semantic/search/`. Keys capture text projection, model
-revision/encoding parameters and scope. Changed definitions invalidate affected
-projections; stale/deleted members cannot reappear through vector reuse. No
+revision/encoding parameters and scope. After a text ranking version changes,
+restart text pagination with the same query and filters. Changed definitions
+invalidate affected projections; stale/deleted members cannot reappear through vector reuse. No
 business datasource is read by load, search, get, show or related navigation.
 
 Catalog acquisition and browsing use the explicit Python operations above.

@@ -29,10 +29,10 @@ from marivo.semantic.search.documents import (
     _normalized,
     _projection,
     _terms,
+    exact_alias_matches,
     exact_identity_matches,
 )
 from marivo.semantic.search.models import (
-    _RANKING_VERSION,
     BrowseRetrieval,
     HybridRetrieval,
     HybridSearchConfig,
@@ -65,7 +65,7 @@ def _lexical(
         for label, text in _fields(document):
             lowered = _normalized(text)
             field_terms = set(_terms(text))
-            weight = 4.0 if label in {"id", "path", "name"} or "alias" in label else 1.0
+            weight = 4.0 if label in {"id", "path", "name", "alias"} else 1.0
             for term in sorted(query_terms & field_terms):
                 matched.add(term)
                 score += weight * math.log(1.0 + (len(documents) + 1.0) / (frequency[term] + 1.0))
@@ -87,29 +87,34 @@ def _lexical(
     return tuple(sorted(ranked, key=lambda item: (-item[1], item[0]))[:window])
 
 
-def _snippets(document: SearchDocument, query: str) -> tuple[tuple[str, str], ...]:
+def _excerpt(text: str, start: int = 0) -> str:
+    end = start + 240
+    return ("…" if start else "") + text[start:end] + ("…" if end < len(text) else "")
+
+
+def _snippets(
+    document: SearchDocument, query: str, matched_alias: str | None
+) -> tuple[tuple[str, str], ...]:
     terms = set(_terms(query))
     snippets: list[tuple[str, str]] = []
+    if matched_alias is not None:
+        snippets.append(("alias", _excerpt(matched_alias)))
     for label, text in _fields(document):
+        if (label, text) == ("alias", matched_alias):
+            continue
         overlap = terms & set(_terms(text))
         if not overlap:
             continue
         lowered = _normalized(text)
         positions = [lowered.find(term) for term in overlap if term in lowered]
         start = max(0, min(positions, default=0) - 50)
-        excerpt = text[start : start + 240]
-        snippets.append(
-            (label, ("…" if start else "") + excerpt + ("…" if start + 240 < len(text) else ""))
-        )
+        snippets.append((label, _excerpt(text, start)))
         if len(snippets) == 3:
             break
     if not snippets:
         # A vector hit has no model-supplied token attribution. These are real
         # source excerpts, rather than an invented explanation of its similarity.
-        snippets = [
-            (label, text[:240] + ("…" if len(text) > 240 else ""))
-            for label, text in document.fields[:2]
-        ]
+        snippets = [(label, _excerpt(text)) for label, text in document.fields[:2]]
     return tuple(snippets)
 
 
@@ -127,6 +132,14 @@ def _retrieval(config: SearchConfig, query: str) -> Retrieval:
     )
 
 
+def _hit_order(hit: SearchHit, exact: set[str], aliases: dict[str, str]) -> tuple[int, float, str]:
+    if hit.id in exact:
+        return (0, -hit.score, hit.id)
+    if hit.id in aliases:
+        return (1, 0.0, hit.id)
+    return (2, -hit.score, hit.id)
+
+
 def rank_documents(
     documents: tuple[SearchDocument, ...],
     query: str,
@@ -141,6 +154,7 @@ def rank_documents(
     lexical = _lexical(documents, query, config.candidate_window)
     lexical_scores = dict(lexical)
     exact = exact_identity_matches(documents, query)
+    aliases = exact_alias_matches(documents, query)
     vectors: tuple[tuple[str, float], ...] = ()
     all_vector_scores: dict[str, float] = {}
     rerank_scores: dict[str, float] = {}
@@ -166,7 +180,7 @@ def rank_documents(
         rerank_scores = sentence_transformers_backend.rerank_documents(
             query, tuple(by_id[identity] for identity in sorted(fused)), config
         )
-    hits: list[SearchHit] = []
+    hits: dict[str, SearchHit] = {}
     for identity, score in fused.items():
         if isinstance(config, HybridSearchConfig) and identity not in exact:
             # Apply the configured gate to the whole fused union. Lexical recall
@@ -181,16 +195,17 @@ def rank_documents(
             for channel, scores in (("lexical", lexical_scores), ("vector", vector_scores))
             if identity in scores
         )
-        hits.append(
-            SearchHit(
-                identity,
-                rerank_scores.get(identity, score),
-                channels,
-                _snippets(by_id[identity], query),
-            )
+        hits[identity] = SearchHit(
+            identity,
+            rerank_scores.get(identity, score),
+            channels,
+            _snippets(by_id[identity], query, aliases.get(identity)),
         )
-    hits.sort(key=lambda hit: (hit.id not in exact, -hit.score, hit.id))
-    return tuple(hits)
+    # Explicit aliases supplement the accepted ranking without adding model work.
+    for identity, alias in aliases.items():
+        if identity not in hits:
+            hits[identity] = SearchHit(identity, 0.0, (), (("alias", _excerpt(alias)),))
+    return tuple(sorted(hits.values(), key=lambda hit: _hit_order(hit, exact, aliases)))
 
 
 def _decode_hits(raw: object) -> tuple[SearchHit, ...]:
@@ -269,11 +284,12 @@ def _ranking_key(
     domain: str | None,
     entity: str | None,
     config: SearchConfig,
+    ranking_version: str,
 ) -> str:
     return _digest(
         {
             "version": _CACHE_VERSION,
-            "ranking": _RANKING_VERSION,
+            "ranking": ranking_version,
             "projection": _PROJECTION_VERSION,
             "snapshot": snapshot,
             "documents": [
@@ -339,6 +355,7 @@ def search_documents(
             action="Pass a positive limit to catalog.search.",
         )
     query = query.strip()
+    retrieval = _retrieval(config, query)
     filtered = tuple(
         sorted(
             (
@@ -359,6 +376,7 @@ def search_documents(
         domain=domain,
         entity=entity,
         config=config,
+        ranking_version=retrieval.ranking_version,
     )
     ranking_path = workspace_dir / ".marivo/semantic/search/results" / f"{request_key}.json"
     cursor_hash, offset = _read_cursor(cursor, request_key)
@@ -417,4 +435,4 @@ def search_documents(
         if end < len(hits)
         else None
     )
-    return SearchResult(hits[offset:end], len(hits), _retrieval(config, query), next_cursor)
+    return SearchResult(hits[offset:end], len(hits), retrieval, next_cursor)

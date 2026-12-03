@@ -138,7 +138,7 @@ def test_lexical_chinese_identifier_aliases_and_typo(tmp_path: Path) -> None:
     count = _document("query_count", "查询总量，不表示成功率。")
     success = _document("query_success_rate", "Trino 查询成功率，包括所有错误。")
     excluded = _document("platform_success_rate", "Trino 查询成功率，排除 USER_ERROR。")
-    excluded = replace(excluded, fields=(*excluded.fields, ("aliases", "平台可靠性")))
+    excluded = replace(excluded, fields=(*excluded.fields, ("alias", "平台可靠性")))
     documents = (count, success, excluded)
     page = _search(tmp_path, documents, "查询成功率")
     assert {hit.id for hit in page.items[:2]} == {success.id, excluded.id}
@@ -147,6 +147,50 @@ def test_lexical_chinese_identifier_aliases_and_typo(tmp_path: Path) -> None:
     assert _search(tmp_path, documents, success.id).items[0].id == success.id
     assert _search(tmp_path, documents, "volcano eruption forecast").candidate_count == 0
     assert any(label == "business_definition" for label, _ in page.items[0].snippets)
+
+
+def test_exact_aliases_are_complete_even_with_a_one_candidate_window(tmp_path: Path) -> None:
+    partial = replace(_document("a_growth", ""), fields=(("alias", "净销售额同比"),))
+    first = replace(_document("b_orders", ""), fields=(("alias", "净销售额"),))
+    last = replace(_document("c_revenue", ""), fields=(("alias", "净销售额"),))
+    documents = (last, partial, first)
+    config = LexicalSearchConfig(candidate_window=1)
+    page = _search(tmp_path, documents, "净销售额", config=config, limit=1)
+    assert page.candidate_count == 3
+    assert [item.id for item in page.items] == ["metric:sales.b_orders"]
+    assert page.items[0].snippets[0] == ("alias", "净销售额")
+    assert page.next_cursor is not None
+
+    continued = _search(
+        tmp_path, documents, "净销售额", config=config, limit=2, cursor=page.next_cursor
+    )
+    assert [item.id for item in continued.items] == [
+        "metric:sales.c_revenue",
+        "metric:sales.a_growth",
+    ]
+    assert continued.candidate_count == page.candidate_count
+    assert continued.next_cursor is None
+
+
+def test_partial_alias_outranks_dependency_with_alias_in_its_path(tmp_path: Path) -> None:
+    dependency = replace(
+        _document("a_orders", ""),
+        fields=(("dependency.measure:sales.orders.alias_label", "regional revenue"),),
+    )
+    alias = replace(_document("b_sales", ""), fields=(("alias", "regional revenue"),))
+    page = _search(
+        tmp_path, (dependency, alias), "regional", config=LexicalSearchConfig(candidate_window=1)
+    )
+    assert [hit.id for hit in page.items] == ["metric:sales.b_sales"]
+
+
+def test_canonical_path_precedes_its_use_as_another_objects_alias(tmp_path: Path) -> None:
+    canonical = _document("revenue", "")
+    alias = replace(_document("a_orders", ""), fields=(("alias", "sales.revenue"),))
+    page = _search(tmp_path, (alias, canonical), "sales.revenue")
+    assert [item.id for item in page.items] == ["metric:sales.revenue", "metric:sales.a_orders"]
+    assert page.items[1].snippets[0] == ("alias", "sales.revenue")
+    assert page.items[1].snippets.count(("alias", "sales.revenue")) == 1
 
 
 def test_cold_lexical_ranking_is_independent_of_process_hash_seed(tmp_path: Path) -> None:
@@ -234,6 +278,60 @@ def test_lexical_candidates_outside_vector_window_receive_the_same_gate(
     assert page.items[1].channels == ("lexical",)
 
 
+def test_hybrid_exact_aliases_survive_windows_and_relevance_gates(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    encoder = _Encoder()
+    monkeypatch.setattr(models, "_load_encoder", lambda model, revision: encoder)
+    alias_field = (("alias", "净销售额"),)
+    weak_similarity = replace(
+        _document("a_amount", ""), fields=(*alias_field, ("business_definition", "unrelated"))
+    )
+    weak_reranker = replace(_document("b_amount", ""), fields=alias_field)
+    outside_windows = replace(_document("c_amount", ""), fields=weak_similarity.fields)
+    ordinary = _document("d_amount", "Comparable amounts")
+
+    class Reranker:
+        tokenizer = _Tokenizer()
+
+        def predict(
+            self, sentences: list[list[str]], *, convert_to_numpy: bool, show_progress_bar: bool
+        ) -> npt.NDArray[np.float32]:
+            scores = {weak_similarity.id: 0.9, weak_reranker.id: 0.2, ordinary.id: 0.4}
+            identities = []
+            for query, text in sentences:
+                assert query == "净销售额"
+                fields = text.splitlines()
+                identity = next(
+                    line.removeprefix("id: ") for line in fields if line.startswith("id: ")
+                )
+                assert ("alias: 净销售额" in fields) == (identity != ordinary.id)
+                identities.append(identity)
+            assert sorted(identities) == sorted(scores)
+            return np.array([scores[identity] for identity in identities], dtype=np.float32)
+
+    monkeypatch.setattr(models, "_load_reranker", lambda model, revision, max_tokens: Reranker())
+    config = replace(
+        _hybrid(),
+        candidate_window=2,
+        reranker=LocalReranker("test/reranker", "b" * 40),
+        min_reranker_score=0.5,
+    )
+    page = _search(
+        tmp_path,
+        (ordinary, outside_windows, weak_reranker, weak_similarity),
+        "净销售额",
+        config=config,
+    )
+    assert [item.id for item in page.items] == [
+        "metric:sales.a_amount",
+        "metric:sales.b_amount",
+        "metric:sales.c_amount",
+    ]
+    assert all(item.score == 0.0 and item.channels == () for item in page.items)
+    assert all(item.snippets[0] == ("alias", "净销售额") for item in page.items)
+
+
 def test_exact_identity_is_pinned_even_when_reranker_rejects_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -259,16 +357,19 @@ def test_vector_cache_is_incremental_and_revisions_invalidate_it(
     encoder = _Encoder()
     monkeypatch.setattr(models, "_load_encoder", lambda model, revision: encoder)
     documents = (_document("orders", "Purchases"), _document("revenue", "Sales value"))
-    _search(tmp_path, documents, "first intent", config=_hybrid())
+    first = _search(tmp_path, documents, "buying intent", config=_hybrid())
+    assert [hit.id for hit in first.items] == ["metric:sales.orders", "metric:sales.revenue"]
+    assert all(hit.channels == ("vector",) for hit in first.items)
     assert sum(text.startswith("passage:") for text in encoder.inputs) == 2
     _search(tmp_path, documents, "second intent", config=_hybrid())
     assert sum(text.startswith("passage:") for text in encoder.inputs) == 2
-    changed = (
-        replace(documents[0], fields=(("business_definition", "Updated purchases"),)),
-        documents[1],
-    )
-    _search(tmp_path, changed, "third intent", config=_hybrid(), snapshot="changed")
-    assert sum(text.startswith("passage:") for text in encoder.inputs) == 3
+    new_alias = ("alias", "unrelated 采购额")
+    changed = (replace(documents[0], fields=(*documents[0].fields, new_alias)), documents[1])
+    updated = _search(tmp_path, changed, "buying intent", config=_hybrid(), snapshot="changed")
+    assert [hit.id for hit in updated.items] == ["metric:sales.revenue"]
+    passages = [text for text in encoder.inputs if text.startswith("passage:")]
+    assert len(passages) == 3
+    assert "alias: unrelated 采购额" in passages[-1]
     _search(
         tmp_path, changed, "fourth intent", config=replace(_hybrid(), embedding_revision="b" * 40)
     )
@@ -324,8 +425,9 @@ def test_hybrid_runtime_unavailable_is_explicit_without_lexical_fallback(
         raise ImportError("sentence_transformers is not installed")
 
     monkeypatch.setattr(models, "_load_encoder", unavailable)
+    document = replace(_document("purchase_count", ""), fields=(("alias", "orders"),))
     with pytest.raises(CatalogSearchError) as captured:
-        _search(tmp_path, (_document("orders", "Orders"),), "orders", config=_hybrid())
+        _search(tmp_path, (document,), "orders", config=_hybrid())
     assert captured.value.stage == "embedding"
     assert "test/local@" in captured.value.configuration
     assert captured.value.expected and captured.value.received and captured.value.repair

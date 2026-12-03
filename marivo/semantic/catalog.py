@@ -659,14 +659,7 @@ class SemanticCatalog(RenderableResult):
         Example:
             >>> print(catalog.search())  # First page of all loaded kinds
             >>> print(catalog.search(kind="entity", domain="sales"))  # Datasource bindings
-            >>> page = catalog.search(kind="metric", limit=100)
-            >>> while True:
-            ...     for metric in page.items:
-            ...         print(metric.id, metric.name)
-            ...     if page.next_cursor is None:
-            ...         break
-            ...     page = catalog.search(kind="metric", limit=100, cursor=page.next_cursor)
-            >>> print(catalog.search("revenue", kind="metric", limit=5))
+            >>> print(catalog.search("销售额", kind="metric"))  # Authored alias
 
         Constraints:
             Empty query lists every filtered object in canonical identity order
@@ -675,7 +668,13 @@ class SemanticCatalog(RenderableResult):
             print(page) and show() display a bounded card with Entity datasource
             bindings. items contains the full current page even when display truncates it;
             follow next_cursor until None to enumerate all pages.
-            Text search uses frozen configuration.
+            Text search applies filters first. Complete declared aliases match after
+            Unicode normalization, whitespace folding, and case folding. Both lexical
+            and hybrid search retain those hits ahead of ordinary relevance hits and
+            after exact canonical IDs or paths. Shared aliases return all matching
+            objects in canonical ID order, even outside the candidate window or
+            relevance gates. The matched alias leads the item's match snippets.
+            Text search uses frozen configuration and reports configured model errors.
             Search never accesses business datasources or changes the loaded scope.
         """
         if kind is not None and kind not in {item.value for item in SemanticKind}:

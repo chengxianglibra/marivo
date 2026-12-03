@@ -6,6 +6,11 @@ from dataclasses import dataclass
 from unicodedata import normalize
 
 
+def normalize_alias_text(text: str) -> str:
+    """Normalize spelling and whitespace for alias storage and matching."""
+    return " ".join(normalize("NFKC", text).split())
+
+
 def _normalize_aliases(aliases: tuple[str, ...]) -> tuple[str, ...]:
     """Normalize author-provided search text, retaining first spelling and order."""
     if not isinstance(aliases, tuple):
@@ -20,7 +25,7 @@ def _normalize_aliases(aliases: tuple[str, ...]) -> tuple[str, ...]:
             raise TypeError(
                 "AiContext aliases must contain strings. Use ms.ai_context() to construct aliases."
             )
-        text = " ".join(normalize("NFKC", alias).split())
+        text = normalize_alias_text(alias)
         if not text:
             raise ValueError(
                 "AiContext aliases must contain non-empty text. "

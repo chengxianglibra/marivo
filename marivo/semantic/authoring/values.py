@@ -134,6 +134,7 @@ def ai_context(
         >>> ctx = ms.ai_context(
         ...     business_definition="Total revenue from all orders",
         ...     guardrails=["Do not use for margin calculations"],
+        ...     aliases=["销售额", "Total Sales"],
         ... )
         >>> @ms.metric(ai_context=ctx)
         ... def revenue():

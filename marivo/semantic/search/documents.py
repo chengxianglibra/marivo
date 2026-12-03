@@ -6,6 +6,7 @@ import re
 import unicodedata
 from typing import TYPE_CHECKING
 
+from marivo._kernel.ai_context import normalize_alias_text
 from marivo.semantic.search.models import (
     SearchDocument,
 )
@@ -49,3 +50,17 @@ def exact_identity_matches(documents: Iterable[SearchDocument], query: str) -> s
         for document in documents
         if normalized in {_normalized(document.id), _normalized(document.path)}
     }
+
+
+def exact_alias_matches(documents: Iterable[SearchDocument], query: str) -> dict[str, str]:
+    """Find each object's own declared alias matching the complete query."""
+    key = normalize_alias_text(query).casefold()
+    matches: dict[str, str] = {}
+    if not key:
+        return matches
+    for document in documents:
+        for label, text in document.fields:
+            if label == "alias" and normalize_alias_text(text).casefold() == key:
+                matches[document.id] = text
+                break
+    return matches

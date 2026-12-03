@@ -40,7 +40,10 @@ _ORDERS = (
 
 @pytest.mark.parametrize("edition", ("docs", "zh-cn/docs"))
 def test_modeling_tutorial_capture_sequence(
-    semantic_project_factory: ProjectFactory, edition: str
+    semantic_project_factory: ProjectFactory,
+    edition: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     source = documentation_example(edition, "semantic-model", page="modeling/semantic-layer")
     project = semantic_project_factory({"sales/_domain.py": source})
@@ -56,6 +59,13 @@ def test_modeling_tutorial_capture_sequence(
         catalog._state.registry.dimensions["sales.orders.normalized_region"].entity
         == "sales.orders"
     )
+    monkeypatch.chdir(project.workspace_dir)
+    exec(documentation_example(edition, "catalog-browse", page="modeling/semantic-layer"), {})
+    assert "alias: 销售额" in capsys.readouterr().out
+
+    help_example = _example("semantic.semantic_catalog.search", capsys)
+    exec(help_example, {"catalog": catalog})
+    assert "alias: 销售额" in capsys.readouterr().out
 
 
 def _help_text(target: PublicHelpTarget, capsys: pytest.CaptureFixture[str]) -> str:

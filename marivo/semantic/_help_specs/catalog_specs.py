@@ -29,7 +29,7 @@ SPECS: tuple[AuthoringCapability, ...] = (
     _capability(
         "SemanticCatalog.search",
         "marivo.semantic.catalog.SemanticCatalog.search",
-        "Search business meaning or list loaded definitions through this one entrypoint. Omit query or pass '' to browse all kinds; kind/domain/entity narrow the list. Empty query sorts by canonical identity, includes every filtered object in the loaded Catalog scope and calls no model. Each call returns one page (default limit=10; any positive integer). Use print(page) for a bounded card with Entity datasource bindings. items retains the complete current page; follow next_cursor with the same query and filters until None to enumerate all results. For empty query, candidate_count is the filtered total. Text uses the frozen lexical or configured hybrid profile; filters precede both recall channels. Hybrid may call models and write derived local caches. Scores express relevance, not execution authority; text candidate_count counts the fixed candidate pool, not every possible semantic match.",
+        "Search business meaning or list loaded definitions. Omit query or pass '' to browse every filtered object in canonical ID order without a model. kind/domain/entity filter both recall channels. In lexical and hybrid search, exact IDs and paths rank first. Complete declared aliases match after Unicode, whitespace and case normalization and rank next in canonical ID order. All complete alias hits survive relevance gates and candidate windows. The matched alias leads the item's match snippets. Hybrid uses its frozen configuration and may call models or write local caches. Each call returns one page (default limit=10; any positive integer). print(page) displays a bounded card; items retains the full page. Continue with next_cursor and the same query and filters. candidate_count is the filtered browse total or the size of the fixed text ranking.",
         kind="method",
         output="CatalogPage",
         inputs=(AuthoringInputRequirement(role="receiver", family="SemanticCatalog"),),
@@ -39,7 +39,7 @@ SPECS: tuple[AuthoringCapability, ...] = (
             mutations=("project_state",),
             flags=("may_call_model", "may_write_search_cache"),
         ),
-        example="page = catalog.search(kind='metric')\nprint(page)",
+        example="page = catalog.search('销售额', kind='metric')  # An authored alias\nprint(page)",
         public_entrypoint="catalog.search",
     ),
 )

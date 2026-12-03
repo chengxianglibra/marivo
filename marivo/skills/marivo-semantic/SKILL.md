@@ -51,6 +51,9 @@ repair the smallest conflict, and author only genuine gaps. Keep grain, identity
 time, units, additivity, cardinality, and guardrails explicit when they affect
 interpretation.
 
+When authoring or refining a semantic object, add search aliases for the terms
+its users already use in their local language, grounded in established business meaning.
+
 Model occurrence facts with ordinary entities and descriptive states with
 dimensions when their meaning fits those contracts. Do not invent a transition
 model or assume that a state field establishes a complete behavioral history.

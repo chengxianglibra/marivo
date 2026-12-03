@@ -87,7 +87,7 @@ amount = ms.measure_column(
 )
 
 
-@ms.metric()
+@ms.metric(ai_context=ms.ai_context(aliases=["销售额"]))
 def revenue():
     return amount.sum()
 ```

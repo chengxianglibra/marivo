@@ -250,11 +250,11 @@ SPECS: tuple[AuthoringCapability, ...] = (
     _capability(
         "ai_context",
         "marivo.semantic.authoring.values.ai_context",
-        "Build captured business context, guardrails and normalized explicit search aliases. Aliases do not register new semantic identities.",
+        "Build captured business context, guardrails and local-language search aliases. A complete declared alias discovers its object through Catalog search. Use the object's canonical identity for lookup.",
         output="AiContextValue",
         effects=_AUTHOR,
         constraints=("ai_context_schema",),
-        example="ms.ai_context(business_definition='Sum of accepted order amounts.', aliases=['accepted revenue'])",
+        example="ms.ai_context(business_definition='Sum of accepted order amounts.', aliases=['销售额', 'accepted revenue'])",
     ),
     _capability(
         "snapshot",

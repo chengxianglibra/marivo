@@ -14,7 +14,7 @@ from marivo._kernel.render import _DEFAULT_MAX_OUTPUT_BYTES
 from marivo.semantic import _catalog_definition, _definition_identity
 from marivo.semantic.catalog_entries import MetricContributionClockBinding
 from marivo.semantic.definition_resolution import _Resolver
-from marivo.semantic.errors import SemanticError
+from marivo.semantic.errors import CatalogSearchError, SemanticError, SemanticRuntimeError
 from tests.shared_fixtures import write_minimal_catalog_project
 
 
@@ -61,6 +61,66 @@ def test_print_catalog_search_shows_entity_datasource(
     output = capsys.readouterr().out
     row = next(line for line in output.splitlines() if line.startswith("entity:sales.orders |"))
     assert "datasource:warehouse" in row
+
+
+def test_catalog_search_finds_authored_multilingual_aliases(tmp_path: Path) -> None:
+    write_minimal_catalog_project(tmp_path)
+    path = tmp_path / "models/semantic/sales/objects.py"
+    path.write_text(
+        path.read_text().replace(
+            "@ms.metric()",
+            '@ms.metric(ai_context=ms.ai_context(aliases=["Ｎｅｔ　Sales", "うりあげ", "Выручка"]))',
+            1,
+        )
+    )
+    catalog = ms.load(workspace_dir=tmp_path)
+    for query, alias in (
+        ("NET\t SALES", "Net Sales"),
+        ("うりあげ", "うりあげ"),
+        ("выручка", "Выручка"),
+    ):
+        page = catalog.search(query, kind="metric", domain="sales", entity="sales.orders")
+        assert [item.id for item in page.items] == ["metric:sales.revenue"]
+        assert page.matches["metric:sales.revenue"].snippets[0] == ("alias", alias)
+        assert f"alias: {alias}" in page.render()
+
+    assert not catalog.search("うりあげ", kind="measure").items
+    assert not catalog.search("うりあげ", domain="ops").items
+    assert not catalog.search("うりあげ", entity="sales.other").items
+    with pytest.raises(SemanticRuntimeError) as caught:
+        catalog.get("うりあげ")
+    assert caught.value.kind == "invalid_ref"
+
+
+def test_alias_search_uses_the_loaded_semantic_version(tmp_path: Path) -> None:
+    write_minimal_catalog_project(tmp_path)
+    path = tmp_path / "models/semantic/sales/objects.py"
+    source = path.read_text().replace(
+        "@ms.metric()", '@ms.metric(ai_context=ms.ai_context(aliases=["うりあげ"]))', 1
+    )
+    path.write_text(
+        source + '\n@ms.metric(ai_context=ms.ai_context(aliases=["うりあげ"]))\n'
+        "def twice_revenue():\n    return amount_value.sum() * 2\n"
+    )
+    original = ms.load(workspace_dir=tmp_path)
+    first = original.search("うりあげ", kind="metric", limit=1)
+    assert first.next_cursor is not None
+    assert first.items[0].id == "metric:sales.revenue"
+
+    path.write_text(path.read_text().replace("うりあげ", "はんばいがく", 1))
+    current = ms.load(workspace_dir=tmp_path)
+    assert [item.id for item in current.search("うりあげ", kind="metric").items] == [
+        "metric:sales.twice_revenue"
+    ]
+    assert [item.id for item in current.search("はんばいがく", kind="metric").items] == [
+        "metric:sales.revenue"
+    ]
+    with pytest.raises(CatalogSearchError) as caught:
+        current.search("うりあげ", kind="metric", limit=1, cursor=first.next_cursor)
+    assert caught.value.kind == "catalog_search_stale_cursor"
+    for catalog in (original, ms.load(workspace_dir=tmp_path, version=original.version)):
+        old_page = catalog.search("うりあげ", kind="metric", limit=1, cursor=first.next_cursor)
+        assert [item.id for item in old_page.items] == ["metric:sales.twice_revenue"]
 
 
 def test_metric_definition_discloses_formula_effective_time_and_dependency_guardrails(

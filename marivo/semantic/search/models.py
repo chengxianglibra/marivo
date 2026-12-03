@@ -5,7 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal, TypeAlias
 
-_RANKING_VERSION = "catalog-search-v2"
+_DIRECTORY_RANKING_VERSION = "catalog-search-v2"
+_TEXT_RANKING_VERSION = "catalog-search-v3"
 
 
 @dataclass(frozen=True)
@@ -76,7 +77,7 @@ class BrowseRetrieval:
 
     mode: Literal["browse"] = "browse"
     candidate_window: int = 0
-    ranking_version: str = _RANKING_VERSION
+    ranking_version: str = _DIRECTORY_RANKING_VERSION
 
 
 @dataclass(frozen=True)
@@ -85,7 +86,7 @@ class RelatedRetrieval:
 
     candidate_window: int
     mode: Literal["related"] = "related"
-    ranking_version: str = _RANKING_VERSION
+    ranking_version: str = _DIRECTORY_RANKING_VERSION
 
 
 @dataclass(frozen=True)
@@ -94,7 +95,7 @@ class LexicalRetrieval:
 
     candidate_window: int = 30
     mode: Literal["lexical"] = "lexical"
-    ranking_version: str = _RANKING_VERSION
+    ranking_version: str = _TEXT_RANKING_VERSION
 
 
 @dataclass(frozen=True)
@@ -107,7 +108,7 @@ class HybridRetrieval:
     reranker: Reranker
     candidate_window: int = 30
     mode: Literal["hybrid"] = "hybrid"
-    ranking_version: str = _RANKING_VERSION
+    ranking_version: str = _TEXT_RANKING_VERSION
 
 
 Retrieval: TypeAlias = BrowseRetrieval | RelatedRetrieval | LexicalRetrieval | HybridRetrieval

@@ -230,7 +230,8 @@ _PARAMETERS: dict[str, tuple[str, str, tuple[LiveHelpTarget, ...]]] = {
     ),
     "aliases": (
         "SourceScalarSequence",
-        "None omits aliases; otherwise provide explicit search phrases, not additional semantic identities.",
+        "A sequence of non-empty search phrases. None or an empty sequence omits aliases. "
+        "Unicode and whitespace are normalized; case-insensitive duplicates keep the first spelling.",
         (),
     ),
 }

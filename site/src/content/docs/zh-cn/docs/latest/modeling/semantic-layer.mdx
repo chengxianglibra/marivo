@@ -456,7 +456,7 @@ def margin():
     return amount - cost
 
 
-@ms.metric()
+@ms.metric(ai_context=ms.ai_context(aliases=["销售额"]))
 def revenue():
     return amount.sum()
 
@@ -495,7 +495,10 @@ print(catalog.search(kind="entity"))  # Entities and their datasource bindings
 print(catalog.search(kind="metric", domain="sales"))
 print(catalog.search(kind="dimension", entity="sales.orders"))
 print(catalog.search("revenue", kind="metric", limit=5))  # Text search
+print(catalog.search("销售额", kind="metric"))  # Authored alias
 ```
+
+用 `ms.ai_context(aliases=[...])` 声明业务叫法。示例模型在收入指标上声明了 `销售额`。完整别名在 Unicode、空白和大小写归一化后匹配。词法和混合搜索都会保留筛选范围内的全部完整别名命中，并排在普通相关性候选前。结果的 match 列显示命中的别名。
 
 空查询浏览会按规范身份排序，列出当前 Catalog 已加载范围内所有符合筛选条件的定义，不调用模型，也不受文本搜索候选窗口限制。筛选不会额外加载领域或定义。浏览时，`candidate_count` 是筛选后的完整数量；文本搜索时，它只表示固定候选池大小，不表示所有可能的语义匹配数量。
 

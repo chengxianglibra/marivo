@@ -475,7 +475,7 @@ def margin():
     return amount - cost
 
 
-@ms.metric()
+@ms.metric(ai_context=ms.ai_context(aliases=["销售额"]))
 def revenue():
     return amount.sum()
 
@@ -514,7 +514,10 @@ print(catalog.search(kind="entity"))  # Entities and their datasource bindings
 print(catalog.search(kind="metric", domain="sales"))
 print(catalog.search(kind="dimension", entity="sales.orders"))
 print(catalog.search("revenue", kind="metric", limit=5))  # Text search
+print(catalog.search("销售额", kind="metric"))  # Authored alias
 ```
+
+Add business terms with `ms.ai_context(aliases=[...])`. The example models declare `销售额` on the revenue Metric. A complete alias matches after Unicode, whitespace and case normalization. Both lexical and hybrid search retain all matching objects within the filters, ahead of ordinary relevance hits. The match column shows the declared term.
 
 Empty-query browsing lists every filtered definition in the current loaded Catalog scope, ordered by canonical identity, without model calls or text-search candidate-window limits. Filters do not load additional domains or definitions. For browsing, `candidate_count` is the complete filtered count; for text search, it counts the fixed candidate pool, not every possible semantic match.
 

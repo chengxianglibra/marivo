@@ -386,8 +386,14 @@ dependency-coherent authored slice; there is no separate per-object verify step.
 For analysis-agent discovery, use ``marivo.help("analysis.inputs.catalog")``.
 ``catalog.search`` owns discovery, ``catalog.get`` owns canonical lookup,
 named objects own captured meaning/navigation, and ``ms.ref.*`` owns authored
-lookup symbols. Explicit ``ms.ai_context(aliases=[...])`` helps search without
-creating alternate identities.
+lookup symbols. Declare local business terms with
+``ms.ai_context(aliases=["销售额", "Total Sales"])``. In lexical and hybrid
+search, complete alias matches rank after exact IDs and paths, ahead of
+ordinary relevance hits. Search includes all complete alias hits within the
+filters regardless of candidate windows or relevance gates. An exact alias
+hit shows the matched phrase in its first snippet. Read the full spelling
+from the object's ``definition.context.aliases`` when the snippet is truncated.
+Retrieve the chosen object by its canonical identity.
 
 .. autosummary::
    :toctree: api/
