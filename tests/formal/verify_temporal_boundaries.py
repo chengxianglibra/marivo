@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Literal, cast
@@ -23,6 +23,7 @@ from marivo.analysis.compiler.member_version import version_predicate
 from marivo.analysis.compiler.source_time import source_time, source_time_predicate
 from marivo.analysis.materialization.temporal_sql import lower_temporal
 from marivo.analysis.session.core import Session
+from marivo.datasource.spi import QueryDialectProfile, query_dialect
 from marivo.semantic.ir import TimestampParse
 from marivo.semantic.reader import SemanticProject
 from marivo.semantic.static_check.source_timezone import DeclaredSourceTimezone
@@ -179,15 +180,22 @@ def _point_matches(lower: int, upper: int) -> str:
     return f"(and (not point_null) (<= {_integer(lower)} point) (< point {_integer(upper)}))"
 
 
+class _ChoiceRequiredError(Exception):
+    """The current symbolic path needs another Boolean decision."""
+
+
 @dataclass
 class _CutoffBranch:
-    take: bool
-    guard: str | None = None
+    decisions: tuple[bool, ...]
+    guards: list[tuple[str, bool]] = field(default_factory=list)
 
     def choose(self, guard: str) -> bool:
-        assert self.guard is None, "A cutoff trace may test at most one symbolic guard"
-        self.guard = guard
-        return self.take
+        index = len(self.guards)
+        if index == len(self.decisions):
+            raise _ChoiceRequiredError
+        decision = self.decisions[index]
+        self.guards.append((guard, decision))
+        return decision
 
 
 @dataclass(frozen=True, eq=False)
@@ -246,6 +254,18 @@ class _SymbolicPoint:
     def __add__(self, elapsed: str) -> _SymbolicPoint:
         return replace(self, expression=f"(+ {self.expression} {elapsed})")
 
+    def __ge__(self, other: object) -> bool:
+        assert isinstance(other, date) and not isinstance(other, datetime)
+        return self.branch.choose(f"(>= {self.expression} {_integer(_micros(other))})")
+
+    def __le__(self, other: object) -> bool:
+        assert isinstance(other, date) and not isinstance(other, datetime)
+        return self.branch.choose(f"(<= {self.expression} {_integer(_micros(other))})")
+
+    def __lt__(self, other: object) -> bool:
+        assert isinstance(other, date) and not isinstance(other, datetime)
+        return self.branch.choose(f"(< {self.expression} {_integer(_micros(other))})")
+
     def date(self) -> _SymbolicPoint:
         assert self.midnight
         return self
@@ -261,56 +281,93 @@ def _emitted_cutoff(
     monkeypatch: pytest.MonkeyPatch,
     *,
     inclusive: bool,
+    engine: str,
 ) -> _Truth:
     # The only doubles supply symbolic civil-time arithmetic and capture the
-    # value bound into the real Ibis comparator. Force each truth value and
-    # attach the predicate actually tested by Python to the returned path.
+    # value bound into the real Ibis comparator. Explore every Python branch
+    # and attach its tested predicates to the returned path.
     placeholder = ibis.table({"bound": raw.type()}, name="symbolic_cutoff")["bound"]
     symbols: dict[ops.Value, tuple[str, str]] = {raw.op(): ("point", "point_null")}
 
-    def bind_literal(value: _SymbolicPoint, type: dt.DataType) -> ir.Value:
+    def bind_literal(value: object, type: dt.DataType) -> ir.Value:
+        assert isinstance(value, _SymbolicPoint)
         assert type == raw.type()
         symbols[placeholder.op()] = (value.expression, "false")
         return placeholder
 
-    traces: list[tuple[str | None, _Truth]] = []
-    for take_branch in (True, False):
-        branch = _CutoffBranch(take_branch)
-        with monkeypatch.context() as patch:
-            patch.setattr(source_time_module, "timedelta", _symbolic_elapsed)
-            patch.setattr(ibis, "literal", bind_literal)
-            compiled = source_time_module._scalar_cutoff(
-                raw,
-                cast("datetime", _SymbolicPoint(expression, branch)),
-                inclusive=inclusive,
-                engine="duckdb",
-            )
+    dialect = replace(query_dialect(engine), date_literal=bind_literal)
+
+    def symbolic_dialect(selected_engine: str | None) -> QueryDialectProfile:
+        assert selected_engine == engine
+        return dialect
+
+    traces: list[tuple[list[tuple[str, bool]], _Truth]] = []
+    pending: list[tuple[bool, ...]] = [()]
+    while pending:
+        decisions = pending.pop()
+        branch = _CutoffBranch(decisions)
+        try:
+            with monkeypatch.context() as patch:
+                patch.setattr(source_time_module, "timedelta", _symbolic_elapsed)
+                patch.setattr(source_time_module, "query_dialect", symbolic_dialect)
+                patch.setattr(ibis, "literal", bind_literal)
+                compiled = source_time_module._scalar_cutoff(
+                    raw,
+                    cast("datetime", _SymbolicPoint(expression, branch)),
+                    inclusive=inclusive,
+                    engine=engine,
+                )
+        except _ChoiceRequiredError:
+            pending.extend(((*decisions, True), (*decisions, False)))
+            continue
         assert compiled is not None
-        traces.append((branch.guard, _truth(compiled.op(), symbols)))
-    (guard, when_true), (other_guard, when_false) = traces
-    assert guard == other_guard, "Both cutoff paths must test the same symbolic predicate"
-    if guard is None:
-        assert when_true == when_false
-        return when_true
-    return _Truth(
-        f"(ite {guard} {when_true.yes} {when_false.yes})",
-        f"(ite {guard} {when_true.no} {when_false.no})",
-    )
+        traces.append((branch.guards, _truth(compiled.op(), symbols)))
+
+    def combine(result: Literal["yes", "no"]) -> str:
+        clauses = []
+        for guards, truth in traces:
+            conditions = [guard if choice else f"(not {guard})" for guard, choice in guards]
+            clauses.append(f"(and {' '.join((*conditions, getattr(truth, result)))})")
+        return f"(or {' '.join(clauses)})"
+
+    return _Truth(combine("yes"), combine("no"))
 
 
 @pytest.mark.parametrize(
-    ("dtype", "step"),
-    (("date", _DAY), ("timestamp(0)", 1_000_000), ("timestamp(3)", 1_000), ("timestamp(6)", 1)),
+    ("dtype", "step", "engine"),
+    (
+        ("date", _DAY, "duckdb"),
+        ("date", _DAY, "clickhouse"),
+        ("timestamp(0)", 1_000_000, "duckdb"),
+        ("timestamp(3)", 1_000, "duckdb"),
+        ("timestamp(6)", 1, "duckdb"),
+    ),
 )
 def test_symbolic_cutoffs_preserve_signed_preimages_and_adjacent_partitions(
-    dtype: str, step: int, monkeypatch: pytest.MonkeyPatch
+    dtype: str, step: int, engine: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     raw = ibis.table({"point": dtype}, name="signed_ticks")["point"]
     first, split, final = (
-        _emitted_cutoff(raw, f"(+ {name} offset)", monkeypatch, inclusive=True)
+        _emitted_cutoff(raw, f"(+ {name} offset)", monkeypatch, inclusive=True, engine=engine)
         for name in ("start", "endpoint", "end")
     )
-    strict = _emitted_cutoff(raw, "(+ endpoint offset)", monkeypatch, inclusive=False)
+    strict = _emitted_cutoff(
+        raw, "(+ endpoint offset)", monkeypatch, inclusive=False, engine=engine
+    )
+    date_bounds = ""
+    if dtype == "date":
+        # Translated datetime inputs must remain representable after rounding.
+        # DuckDB's physical dates remain unbounded in the proof.
+        date_bounds = (
+            f"(assert (and (<= {_integer(_micros(date.min))} (+ start offset)) "
+            f"(< (+ end offset) {_integer(_micros(date.max))})))"
+        )
+        if engine == "clickhouse":
+            # Date32 values are bounded independently of the compiler profile.
+            date_bounds += (
+                f"\n(assert (and (<= {_integer(_micros(date(1900, 1, 1)))} point) "
+                f"(<= point {_integer(_micros(date(2299, 12, 31)))})))"
+            )
     prove_unsat(
         f"""(set-logic QF_LIA)
 (declare-const start Int)
@@ -320,6 +377,7 @@ def test_symbolic_cutoffs_preserve_signed_preimages_and_adjacent_partitions(
 (declare-const point Int)
 (declare-const point_null Bool)
 (assert (and (<= start endpoint) (<= endpoint end) (= (mod point {step}) 0)))
+{date_bounds}
 (define-fun instant () Int (- point offset))
 (define-fun expected () Bool (and (not point_null) (<= start instant) (< instant end)))
 (define-fun first_range () Bool (and {first.yes} {split.no}))
