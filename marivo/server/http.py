@@ -51,7 +51,8 @@ if TYPE_CHECKING:
     from uvicorn._types import ASGIReceiveCallable, ASGISendCallable, Scope
 
 _WORKERS = 4
-_MAX_REQUESTS = 16
+_MAX_QUEUED = 100
+_MAX_REQUESTS = _WORKERS + _MAX_QUEUED
 _METHODS = (b"GET", b"POST", b"OPTIONS")
 _HEADERS = {b"authorization", b"content-type"}
 _MAX_BODY = 64 * 1024
@@ -60,9 +61,9 @@ _MAX_BODY = 64 * 1024
 def unavailable() -> ServiceError:
     return ServiceError(
         "service_unavailable",
-        "The service has no available read slot.",
+        f"The service already holds {_WORKERS} active and {_MAX_QUEUED} waiting reads.",
         "service",
-        "Retry when active reads finish.",
+        "Retry after active reads finish.",
         HELP,
     )
 
@@ -303,6 +304,8 @@ class ReadApplication:
         self.limits = limits
         self.pool = ThreadPoolExecutor(max_workers=_WORKERS, thread_name_prefix="marivo-read")
         self.active_workers: set[Event] = set()
+        self.slots = asyncio.Semaphore(_WORKERS)
+        self.queued = 0
         self.active = 0
         self.spec = openapi()
 
@@ -507,14 +510,27 @@ class ReadApplication:
             await asyncio.gather(*tasks, return_exceptions=True)
 
     async def _worker(self, budget: Budget, operation: Callable[[], bytes]) -> bytes:
-        if len(self.active_workers) >= _WORKERS:
+        # Wait for a worker thread; the request deadline and client disconnect
+        # cancel the wait. Reject only when the bounded queue is full.
+        if self.slots.locked() and self.queued >= _MAX_QUEUED:
             raise unavailable()
+        self.queued += 1
+        try:
+            await self.slots.acquire()
+        finally:
+            self.queued -= 1
         loop = asyncio.get_running_loop()
         self.active_workers.add(budget.cancelled)
-        future = self.pool.submit(operation)
+        try:
+            future = self.pool.submit(operation)
+        except BaseException:
+            self.active_workers.discard(budget.cancelled)
+            self.slots.release()
+            raise
 
         def release() -> None:
             self.active_workers.discard(budget.cancelled)
+            self.slots.release()
 
         future.add_done_callback(
             lambda _: loop.call_soon_threadsafe(release) if not loop.is_closed() else None

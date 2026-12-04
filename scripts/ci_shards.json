@@ -234,6 +234,7 @@
       "tests/semantic/test_time_derivation.py",
       "tests/server/test_catalog_reads.py",
       "tests/server/test_frame_reads.py",
+      "tests/server/test_read_queue.py",
       "tests/server/test_service_http.py",
       "tests/support/test_dsl_fixtures.py",
       "tests/surface/test_analysis_contract.py",

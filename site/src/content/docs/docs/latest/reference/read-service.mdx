@@ -320,8 +320,10 @@ data and text are ready. Marivo does not manage that cross-result transaction.
 
 Saving is independent of HTTP response limits. `--max-response-mib` defaults to 128
 and bounds the complete uncompressed JSON; `--read-timeout-seconds` defaults to 300.
-Both require positive integers. Oversized results return `response_too_large`,
-without truncation. Reads cancel cooperatively; an active native/file call may need
+Both require positive integers. The service runs up to 4 reads at once; further
+reads wait in a queue of up to 100 within their read timeout, and a read beyond
+that queue returns `503 service_unavailable`. Oversized results return
+`response_too_large`, without truncation. Reads cancel cooperatively; an active native/file call may need
 to return before releasing its slot. Errors contain `code`, `message`, `location`,
 `repair` and nullable `target`; use the stable code and exact saved reference.
 Missing/corrupt data never triggers recalculation. The server logs unexpected
