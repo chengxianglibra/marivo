@@ -258,7 +258,8 @@ AnalysisFrame 使用现有 Store；普通表格使用原子写入的
 保存事实生成结论，并在数据和文字准备完成后切换报告版本；跨结果发布由插件拥有。
 
 保存不受 HTTP 响应限制影响。`--max-response-mib` 默认 128，限制完整未压缩 JSON；
-`--read-timeout-seconds` 默认 300；均要求正整数。超大结果返回 response_too_large，
+`--read-timeout-seconds` 默认 300；均要求正整数。服务最多同时执行 4 个读取，其余读取在
+读取超时内排队，队列最多 100 个，超出返回 `503 service_unavailable`。超大结果返回 response_too_large，
 不会截断。取消为协作式，进行中的原生/文件调用可能需要先返回才能释放槽位。
 错误包含 code、message、location、repair 和可空 target。缺失或损坏不会触发重算。
 意外失败写入服务日志，HTTP 不暴露 traceback。

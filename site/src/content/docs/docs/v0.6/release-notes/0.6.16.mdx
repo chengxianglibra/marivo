@@ -1,0 +1,16 @@
+---
+slug: docs/v0.6/release-notes/0.6.16
+title: Marivo 0.6.16
+description: Release notes for Marivo 0.6.16.
+---
+
+Released on December 5, 2026. Marivo 0.6.16 makes the HTTP read service queue reads when its workers are busy instead of rejecting them at once.
+
+## Changed
+
+- The read service runs up to 4 reads at once. A read that finds all workers busy now waits for a free worker within its read timeout. Up to 100 reads can wait; a read beyond that returns `503 service_unavailable`. Previously, a read that found all workers busy failed at once with the same error. See [the read service](/docs/v0.6/reference/read-service/).
+- The `service_unavailable` error message now states the active and waiting read limits, and its repair asks the client to retry after active reads finish.
+
+## Documentation
+
+- Updated the English and Chinese read service guides with the read concurrency and queue limits.

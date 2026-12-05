@@ -1,0 +1,16 @@
+---
+slug: zh-cn/docs/latest/release-notes/0.6.16
+title: Marivo 0.6.16
+description: Marivo 0.6.16 版本说明。
+---
+
+发布于 2026 年 12 月 5 日。Marivo 0.6.16 让 HTTP 读取服务在工作线程繁忙时将读取请求排队，而不是立即拒绝。
+
+## 变更
+
+- 读取服务最多同时执行 4 个读取。所有工作线程繁忙时，新的读取会在读取超时内等待空闲线程，最多 100 个读取可排队；超出队列的读取返回 `503 service_unavailable`。此前，所有工作线程繁忙时，新的读取会立即以同一错误失败。详见[项目读取服务](/zh-cn/docs/latest/reference/read-service/)。
+- `service_unavailable` 错误信息现在会说明执行中和排队读取的上限，修复建议为在执行中的读取完成后重试。
+
+## 文档
+
+- 更新中英文读取服务指南，补充读取并发数和队列上限。
