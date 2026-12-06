@@ -267,10 +267,14 @@ class _DeclarationExpressionBuilder:
                 and node.attr == "path"
             ):
                 value = path
-            elif isinstance(module, ModuleType) and module.__name__ in {
-                "marivo.analysis",
-                "marivo.semantic",
-            }:
+            elif (
+                isinstance(module, ModuleType)
+                and module.__name__ == "marivo.semantic"
+                and node.attr == "rescale"
+            ):
+                # The lazy semantic facade does not bind rescale in its module dict.
+                value = _rescale.rescale
+            elif isinstance(module, ModuleType) and module.__name__ == "marivo.analysis":
                 value = vars(module).get(node.attr)
         if admitted_function(value) or any(value is factory for factory in semantic_factories):
             # Exact identity admits only controlled expression constructors.

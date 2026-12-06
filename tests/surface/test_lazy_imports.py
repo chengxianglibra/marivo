@@ -16,8 +16,14 @@ import pytest
 
 import marivo
 import marivo.datasource as md
+import marivo.semantic as ms
+from marivo._kernel.symbolic import symbol_factory
 from marivo.datasource.credentials.inputs import env
 from marivo.datasource.store.builders import duckdb
+from marivo.semantic import errors as errors_module
+from marivo.semantic._versions import versions
+from marivo.semantic.catalog_load import load
+from marivo.semantic.errors import SemanticExpressionError
 
 PUBLIC_PACKAGES = ("marivo.datasource", "marivo.semantic", "marivo.analysis", "marivo.ontology")
 
@@ -52,7 +58,7 @@ RUNTIME_ROOTS = (
     "sqlglot",
     "numpy",
 )
-LAZY_PACKAGES = ["marivo.datasource", "marivo.analysis"]
+LAZY_PACKAGES = ["marivo.datasource", "marivo.semantic", "marivo.analysis"]
 
 
 def _modules_after(code: str) -> set[str]:
@@ -148,3 +154,73 @@ def test_datasource_public_names_resolve_to_defining_objects() -> None:
     assert md.duckdb is duckdb
     assert md.env is env
     assert sorted(md.__all__) == dir(md)
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "import marivo.semantic",
+        "import marivo.semantic.errors",
+        "import marivo.semantic.typing",
+        "from marivo.semantic import errors",
+    ],
+)
+def test_semantic_declaration_imports_skip_runtime(statement: str) -> None:
+    loaded = _modules_after(statement)
+    assert _runtime_modules(loaded) == []
+    assert "marivo.semantic._public" not in loaded
+
+
+def test_unknown_semantic_attribute_fails_without_loading_public() -> None:
+    loaded = _modules_after(
+        "import marivo.semantic as ms\n"
+        "try:\n"
+        "    ms.lod\n"
+        "except AttributeError as error:\n"
+        "    assert \"'marivo.semantic'\" in str(error) and \"'lod'\" in str(error), error\n"
+        "else:\n"
+        "    raise SystemExit('expected AttributeError')"
+    )
+    assert "marivo.semantic._public" not in loaded
+
+
+def test_semantic_star_import_binds_every_public_name() -> None:
+    _modules_after(
+        "import marivo.semantic as ms\n"
+        "namespace = {}\n"
+        "exec('from marivo.semantic import *', namespace)\n"
+        "missing = sorted(set(ms.__all__) - set(namespace))\n"
+        "assert missing == [], missing"
+    )
+
+
+def test_concurrent_first_access_returns_one_object() -> None:
+    _modules_after(
+        "import threading\n"
+        "import marivo.semantic as ms\n"
+        "results, errors = [], []\n"
+        "def read():\n"
+        "    try:\n"
+        "        results.append(ms.load)\n"
+        "    except BaseException as error:\n"
+        "        errors.append(repr(error))\n"
+        "threads = [threading.Thread(target=read) for _ in range(8)]\n"
+        "[thread.start() for thread in threads]\n"
+        "[thread.join() for thread in threads]\n"
+        "assert errors == [], errors\n"
+        "assert len(results) == 8 and len({id(value) for value in results}) == 1"
+    )
+
+
+def test_semantic_public_names_resolve_to_defining_objects() -> None:
+    assert ms.load is load
+    assert ms.versions is versions
+    assert ms.ref is symbol_factory
+    assert ms.errors is errors_module
+    assert sorted(ms.__all__) == dir(ms)
+
+
+def test_retired_semantic_stubs_stay_reachable_outside_all() -> None:
+    assert "aggregate" not in ms.__all__
+    with pytest.raises(SemanticExpressionError, match="retired declaration factory"):
+        ms.aggregate()
