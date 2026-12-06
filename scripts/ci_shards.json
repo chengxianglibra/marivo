@@ -124,7 +124,8 @@
       "tests/surface/test_predicate_disclosure.py",
       "tests/surface/test_semantic_object_typing.py",
       "tests/surface/test_statistics_guidance.py",
-      "tests/analysis/graph/test_algebra_traits.py"
+      "tests/analysis/graph/test_algebra_traits.py",
+      "tests/surface/test_lazy_imports.py"
     ],
     "2": [
       "tests/analysis/graph/test_attribute_game.py",
