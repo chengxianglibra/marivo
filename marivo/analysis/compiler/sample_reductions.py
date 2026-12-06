@@ -43,7 +43,7 @@ from marivo.analysis.model.data_types import DurationDataType
 from marivo.analysis.model.programs import FormulaInput
 from marivo.analysis.model.summary_traits import summary_trait
 from marivo.analysis.model.unique_keys import UniqueKeys
-from marivo.datasource.spi import aggregate_operation, native_aggregate, query_dialect
+from marivo.datasource.runtime_spi import aggregate_operation, native_aggregate, query_dialect
 from marivo.semantic.spi import (
     NumericCheck,
     NumericValue,

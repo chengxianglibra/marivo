@@ -15,29 +15,31 @@ from marivo._kernel.config import DATASOURCES_DIR
 from marivo.cli.doctor.environment import LayerPathInspection
 from marivo.cli.doctor.report import DoctorCheck, DoctorSection, DoctorStatus
 from marivo.datasource.errors import DatasourceFieldInvalidError
-from marivo.datasource.spi import (
+from marivo.datasource.runtime_spi import (
     DEFAULT_DATASOURCE_DESCRIPTION,
     DEFAULT_DATASOURCE_NAME,
     ENGINE_PROFILES,
     SUPPORTED_BACKEND_TYPES,
     ClickHouseSpec,
-    DatasourceIR,
-    DatasourceSourceLocation,
     DatasourceSpec,
-    DuckDBSecret,
     DuckDBSpec,
-    EnvRef,
     MySQLSpec,
     PostgresSpec,
     TrinoSpec,
-    current_resolver,
     datasource_ir_from_spec,
     default_datasource,
+    test_no_persist,
+)
+from marivo.datasource.spi import (
+    DatasourceIR,
+    DatasourceSourceLocation,
+    DuckDBSecret,
+    EnvRef,
+    current_resolver,
     env,
     http_bearer_secret,
     http_headers_secret,
     s3_secret,
-    test_no_persist,
 )
 
 

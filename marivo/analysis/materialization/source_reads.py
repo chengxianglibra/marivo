@@ -59,12 +59,8 @@ from marivo.analysis.model.execution_errors import MaterializationError
 from marivo.analysis.model.frame_contracts import CheckReceipt
 from marivo.analysis.model.optimization_policy import DEFAULT_OPTIMIZATION_POLICY
 from marivo.analysis.model.unique_keys import UniqueKeys
-from marivo.datasource.spi import (
-    PhysicalRequirement,
-    QualifiedSource,
-    SourceSession,
-    TableSourceIR,
-)
+from marivo.datasource.runtime_spi import PhysicalRequirement, QualifiedSource, SourceSession
+from marivo.datasource.spi import TableSourceIR
 from marivo.semantic.spi import (
     NumericCheck,
 )

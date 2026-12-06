@@ -15,20 +15,22 @@ from marivo._kernel.validation import (
     is_pair,
     nonempty_text,
 )
-from marivo.datasource import spi as datasource_spi
-from marivo.datasource.spi import (
+from marivo.datasource import runtime_spi as datasource_runtime_spi
+from marivo.datasource.runtime_spi import (
     AuthoringScope,
-    JsonSourceIR,
     PartitionScope,
     PreviewLimitError,
-    QueryParamScalar,
-    QueryParamScalarList,
     UnprunedScope,
     normalize_json_source_params,
-    operation_context,
     preflight_scope,
     scope_time_range,
     validate_preview_limit,
+)
+from marivo.datasource.spi import (
+    JsonSourceIR,
+    QueryParamScalar,
+    QueryParamScalarList,
+    operation_context,
 )
 from marivo.semantic._deferred_semantics import consume_metric
 from marivo.semantic.catalog_model.inputs import _normalize_semantic_input
@@ -36,7 +38,7 @@ from marivo.semantic.errors import ErrorKind, SemanticRuntimeError, _raise, repa
 from marivo.semantic.runtime_check.numeric_preview import validate_preview_metric
 
 if TYPE_CHECKING:
-    from marivo.datasource.spi import DatasourceConnectionService
+    from marivo.datasource.runtime_spi import DatasourceConnectionService
     from marivo.semantic.catalog_model.inputs import CatalogInputLookup
     from marivo.semantic.catalog_model.objects import Entity
     from marivo.semantic.static_check.registry import Registry
@@ -107,7 +109,7 @@ def preflight_preview_scope(
     with connections.resolution_context(), operation_context(project_root=project_root):
         for entity_id, scope in bindings.scopes:
             entity = registry.entities[entity_id]
-            inspection = datasource_spi.inspect_resolved_source(
+            inspection = datasource_runtime_spi.inspect_resolved_source(
                 registry.datasources[entity.datasource],
                 entity.source,
                 project_root=project_root,

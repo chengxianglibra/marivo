@@ -65,7 +65,7 @@ from marivo.semantic.spi import NumericCheck
 if TYPE_CHECKING:
     from marivo.analysis.compiler.compiled_frame import CompiledFramePlan
     from marivo.analysis.materialization.prepared_sources import PreparedSources
-    from marivo.datasource.spi import SourceSession
+    from marivo.datasource.runtime_spi import SourceSession
 
 
 FrameTerminalRuleId: TypeAlias = Literal[

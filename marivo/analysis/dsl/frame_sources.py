@@ -46,7 +46,7 @@ from marivo.analysis.materialization.frame_services import LocalFrameServices
 from marivo.analysis.model.errors import reject
 from marivo.analysis.model.frame_contracts import merge_frame_key_inputs
 from marivo.analysis.model.value_names import value_name
-from marivo.datasource.spi import DatasourceConnectionConfig
+from marivo.datasource.runtime_spi import DatasourceConnectionConfig
 from marivo.semantic import (
     MetricExpression,
     RowExpression,

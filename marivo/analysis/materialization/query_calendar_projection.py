@@ -30,7 +30,7 @@ from marivo.analysis.materialization.population_condition import (
 from marivo.analysis.materialization.query_field_scope import QueryFieldScope
 from marivo.analysis.model.time_authority import SourceTimeAuthority
 from marivo.analysis.model.time_facts import capture_source_times
-from marivo.datasource.spi import calendar_range, localize, timestamp
+from marivo.datasource.runtime_spi import calendar_range, localize, timestamp
 from marivo.semantic.spi import (
     StrptimeParse,
     TargetDimensionContract,

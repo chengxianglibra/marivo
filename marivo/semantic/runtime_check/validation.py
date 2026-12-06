@@ -50,7 +50,11 @@ from marivo.semantic.runtime_check.source_checks import (
 )
 
 if TYPE_CHECKING:
-    from marivo.datasource.spi import AuthoringScope, DatasourceConnectionService, SourceInspection
+    from marivo.datasource.runtime_spi import (
+        AuthoringScope,
+        DatasourceConnectionService,
+        SourceInspection,
+    )
     from marivo.semantic.static_check.registry import Registry
 
 

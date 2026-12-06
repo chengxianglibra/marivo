@@ -52,6 +52,28 @@ forbidden_modules =
     marivo.semantic
     marivo.analysis
 
+[importlinter:contract:declaration-layer-no-runtime]
+name = Declaration-layer modules exclude the datasource runtime and execution dependencies
+type = forbidden
+source_modules =
+    marivo.datasource.spi
+    marivo.datasource.ir
+    marivo.datasource.errors
+    marivo.datasource.credentials
+    marivo.semantic.errors
+    marivo.semantic.ir
+    marivo.semantic.typing
+    marivo.ontology.errors
+forbidden_modules =
+    marivo.datasource.engines
+    marivo.datasource.runtime
+    marivo.datasource.inspection
+    marivo.datasource.store
+    pandas
+    pyarrow
+    numpy
+    sqlglot
+
 [importlinter:contract:semantic-does-not-import-analysis]
 name = semantic must not depend on analysis
 type = forbidden
@@ -273,6 +295,7 @@ protected_modules =
     marivo.datasource._expression_fields
     marivo.datasource._lifetime
     marivo.datasource.arrow_types
+    marivo.datasource.backend_protocols
     marivo.datasource.constraints
     marivo.datasource.credentials
     marivo.datasource.engines

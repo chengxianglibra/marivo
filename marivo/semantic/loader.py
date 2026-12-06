@@ -38,13 +38,12 @@ from marivo.datasource.errors import (
     DatasourceError,
     DatasourceLoadError,
 )
-from marivo.datasource.spi import (
-    DatasourceIR,
-    DatasourceSourceLocation,
+from marivo.datasource.runtime_spi import (
     default_datasource,
     load_models_datasources,
     models_root_errors,
 )
+from marivo.datasource.spi import DatasourceIR, DatasourceSourceLocation
 from marivo.semantic._compiled_state import (
     CompilationGraph,
     build_compiled_state,

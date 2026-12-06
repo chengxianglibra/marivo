@@ -33,7 +33,7 @@ from marivo.analysis.compiler.query_stages import (
     require_reduction,
 )
 from marivo.analysis.model.data_types import DataColumn, DecimalDataType, ScalarDataType
-from marivo.datasource.spi import native_aggregate, query_dialect
+from marivo.datasource.runtime_spi import native_aggregate, query_dialect
 
 
 def source_merge_issue(stage: SourceReadStage, *, ordinary_samples: bool = False) -> str | None:

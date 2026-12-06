@@ -14,10 +14,7 @@ from marivo._kernel.refs import (
     SemanticKindTag,
 )
 from marivo._kernel.refs import ref as ref_factory
-from marivo.datasource.spi import (
-    SourceInspection,
-    ibis_table_type,
-)
+from marivo.datasource.runtime_spi import SourceInspection, ibis_table_type
 from marivo.semantic._expression_binding import evaluate_expression_body
 from marivo.semantic.catalog_model.objects import lookup_registry, lookup_state
 from marivo.semantic.errors import SemanticError, repair

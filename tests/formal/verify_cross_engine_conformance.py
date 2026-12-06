@@ -18,7 +18,7 @@ import pytest
 import marivo.analysis as mv
 from marivo.analysis.model.data_types import DataType, DecimalDataType, ScalarDataType
 from marivo.analysis.model.optimization_policy import OptimizationPolicy
-from marivo.datasource.spi import query_dialect
+from marivo.datasource.runtime_spi import query_dialect
 from marivo.semantic.reader import SemanticProject
 from tests.analysis.numeric.test_remote_numeric_query import CASES, DATA, _project
 from tests.datasource.source_cases import SourceData, source_case, source_params

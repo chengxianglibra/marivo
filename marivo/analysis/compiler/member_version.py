@@ -10,8 +10,8 @@ from marivo._kernel.refs import ref
 from marivo._kernel.timezones import normalize_timezone
 from marivo.analysis.compiler.errors import compilation_error
 from marivo.analysis.compiler.source_time import entity_engine, source_time
-from marivo.datasource import spi
-from marivo.datasource.spi import localize, query_dialect, timestamp
+from marivo.datasource import runtime_spi
+from marivo.datasource.runtime_spi import localize, query_dialect, timestamp
 from marivo.semantic.spi import (
     HourPrefixParse,
     effective_source_timezone,
@@ -333,14 +333,14 @@ def row_version_predicate(
         assert control_authority.kind == "civil_date"
         control = localize(control_authority.timezone, timestamp(control))
     if isinstance(version, TargetSnapshotVersion):
-        selected = spi.render(version.timezone, timestamp(control)).date()
+        selected = runtime_spi.render(version.timezone, timestamp(control)).date()
         coordinate = values[0].value
         if isinstance(coordinate, ir.TimestampValue):
             # Same-fixed-zone preparation already returns a local clock.
             coordinate = (
                 coordinate.date()
                 if coordinate.type().timezone is None
-                else spi.render(version.timezone, coordinate).date()
+                else runtime_spi.render(version.timezone, coordinate).date()
             )
         return coordinate == selected
     start, end = values
@@ -357,7 +357,7 @@ def row_version_predicate(
         left = localize(start.authority.timezone, timestamp(left))
         right = localize(end.authority.timezone, timestamp(right))
     else:
-        point = spi.render("UTC", timestamp(control))
+        point = runtime_spi.render("UTC", timestamp(control))
         left, right = left.cast("timestamp"), right.cast("timestamp")
     ending = right >= point if version.interval == "closed_closed" else right > point
     for sentinel in version.open_end:

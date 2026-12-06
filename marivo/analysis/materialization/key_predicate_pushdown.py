@@ -59,7 +59,7 @@ if TYPE_CHECKING:
     from marivo.analysis.materialization.frame_inputs import CapturedFrameInputs
     from marivo.analysis.materialization.prepared_sources import PreparedSources
     from marivo.analysis.model.optimization_policy import OptimizationPolicy
-    from marivo.datasource.spi import BoundSource, SourceSession
+    from marivo.datasource.runtime_spi import BoundSource, SourceSession
 
 _Comparison: TypeAlias = Callable[[ir.Value, ir.Value], ir.BooleanValue]
 _Operation: TypeAlias = CompareOp | Literal["is_null", "not_null", "fix"]

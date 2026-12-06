@@ -11,7 +11,8 @@ from marivo.analysis.materialization.frame_services import LocalFrameServices
 from marivo.analysis.model.errors import reject
 from marivo.analysis.model.frame_contracts import frame_backing, frame_derivation_of
 from marivo.analysis.model.result_reference import request_key_digest
-from marivo.datasource.spi import DatasourceConnectionConfig, current_resolver
+from marivo.datasource.runtime_spi import DatasourceConnectionConfig
+from marivo.datasource.spi import current_resolver
 
 
 def _check_description(description: str | None) -> None:

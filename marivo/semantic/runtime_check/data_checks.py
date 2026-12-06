@@ -17,7 +17,7 @@ from marivo._kernel.refs import (
     SemanticKindTag,
 )
 from marivo._kernel.refs import ref as ref_factory
-from marivo.datasource.spi import (
+from marivo.datasource.runtime_spi import (
     AuthoringScope,
     SourceInspection,
     require_profile_for_backend_type,

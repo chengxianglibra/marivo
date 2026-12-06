@@ -46,7 +46,7 @@ from marivo.analysis.materialization.prepared_fields import PrepareFields
 from marivo.analysis.model.errors import reject
 from marivo.analysis.model.time_facts import FrameSourceTime
 from marivo.analysis.model.unique_keys import UniqueKeys
-from marivo.datasource.spi import expression_backend_name, query_policy
+from marivo.datasource.runtime_spi import expression_backend_name, query_policy
 from marivo.semantic.spi import (
     CompiledSemanticState,
     normalize_target_entity,

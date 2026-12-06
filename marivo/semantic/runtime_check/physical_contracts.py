@@ -9,7 +9,7 @@ import ibis.expr.datatypes as dt
 import ibis.expr.types as ir
 
 from marivo._kernel.refs import Ref, SemanticKind, SemanticKindTag
-from marivo.datasource.spi import timestamp_is_instant
+from marivo.datasource.runtime_spi import timestamp_is_instant
 from marivo.semantic.constraints import ConstraintId
 from marivo.semantic.errors import (
     DeclaredTimezoneContradiction,

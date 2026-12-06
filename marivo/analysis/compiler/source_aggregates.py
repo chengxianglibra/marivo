@@ -9,7 +9,7 @@ import ibis.expr.types as ir
 from marivo._definition.expressions import SourceAggregate
 from marivo.analysis.compiler.reduction_input import ReductionInput
 from marivo.analysis.errors import AnalysisStageUnavailableError
-from marivo.datasource.spi import (
+from marivo.datasource.runtime_spi import (
     aggregate_operation,
     aggregate_repair_action,
     native_aggregate,

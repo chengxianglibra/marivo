@@ -18,13 +18,8 @@ from marivo._kernel.refs import (
 from marivo.datasource.errors import (
     DatasourceAuthoringError,
 )
-from marivo.datasource.spi import (
-    AuthoringScope,
-    EntitySourceIR,
-    SourceInspection,
-    backend_failure_summary,
-    source_unavailability,
-)
+from marivo.datasource.runtime_spi import AuthoringScope, SourceInspection, source_unavailability
+from marivo.datasource.spi import EntitySourceIR, backend_failure_summary
 from marivo.semantic.errors import repair
 from marivo.semantic.runtime_check.results import (
     ValidationCheckResult,

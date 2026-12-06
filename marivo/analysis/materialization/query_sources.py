@@ -76,16 +76,14 @@ from marivo.analysis.model.optimization_policy import (
     OptimizationPolicy,
 )
 from marivo.analysis.model.time_facts import FrameSourceTime, merge_source_times
-from marivo.datasource.spi import (
+from marivo.datasource.runtime_spi import (
     BoundSource,
-    CsvSourceIR,
     DatasourceConnectionService,
-    DatasourceIR,
     JsonResponseCache,
-    JsonSourceIR,
     SourceSession,
     query_policy,
 )
+from marivo.datasource.spi import CsvSourceIR, DatasourceIR, JsonSourceIR
 from marivo.semantic.spi import (
     CompiledSemanticState,
     normalize_target_entity,

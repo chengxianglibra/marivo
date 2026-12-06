@@ -18,13 +18,8 @@ from marivo.analysis.materialization.store import SessionStore
 from marivo.analysis.materialization.writer_guard import session_writer_guard
 from marivo.analysis.model.time_authority import ReportTimeAuthority
 from marivo.analysis.timezone import resolve_timezone
-from marivo.datasource.spi import (
-    DatasourceConnectionConfig,
-    DatasourceConnectionService,
-    bind_resolver,
-    check_binding,
-    current_resolver,
-)
+from marivo.datasource.runtime_spi import DatasourceConnectionConfig, DatasourceConnectionService
+from marivo.datasource.spi import bind_resolver, check_binding, current_resolver
 from marivo.semantic import SemanticCatalog
 
 

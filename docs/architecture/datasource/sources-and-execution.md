@@ -533,7 +533,7 @@ owns physical bindings, issued reads and submission receipts.
 Each engine profile selects its [SQL dialect and query policy](../../../marivo/datasource/engines/query.py).
 The dialect owns native expressions and carrier rules. The query policy admits
 source routes such as key and sample fusion and selects the complete-key transport.
-Analysis and Semantic consume these contracts through [datasource.spi](../../../marivo/datasource/spi.py).
+Analysis and Semantic consume source IR, errors and credential inputs through [datasource.spi](../../../marivo/datasource/spi.py), and governed reads, engines, inspection and stores through [datasource.runtime_spi](../../../marivo/datasource/runtime_spi.py).
 
 ### Typed analysis numeric results
 

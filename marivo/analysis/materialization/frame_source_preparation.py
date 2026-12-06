@@ -91,13 +91,14 @@ from marivo.analysis.model.frame_metadata import (
 from marivo.analysis.model.frame_structure import PendingDataColumn, PendingDataSchema, axis_role
 from marivo.analysis.model.optimization_policy import DEFAULT_OPTIMIZATION_POLICY
 from marivo.analysis.model.time_facts import FrameSourceTime, merge_source_times
-from marivo.datasource.spi import JsonResponseCache, SourceSession, TableSourceIR
+from marivo.datasource.runtime_spi import JsonResponseCache, SourceSession
+from marivo.datasource.spi import TableSourceIR
 from marivo.semantic.spi import normalize_target_entity
 
 if TYPE_CHECKING:
     from marivo.analysis.core.frame_data import FrameNode
     from marivo.analysis.model.optimization_policy import OptimizationPolicy
-    from marivo.datasource.spi import DatasourceConnectionService
+    from marivo.datasource.runtime_spi import DatasourceConnectionService
 
 
 @dataclass(frozen=True, slots=True)

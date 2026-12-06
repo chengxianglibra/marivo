@@ -33,12 +33,8 @@ from marivo.analysis.compiler.query_stages import (
 )
 from marivo.analysis.errors import AnalysisStageUnavailableError
 from marivo.analysis.materialization.prepared_sources import PreparedSources
-from marivo.datasource.spi import (
-    BoundSource,
-    SourceSession,
-    TableSourceIR,
-    physical_fields,
-)
+from marivo.datasource.runtime_spi import BoundSource, SourceSession, physical_fields
+from marivo.datasource.spi import TableSourceIR
 from marivo.semantic.spi import (
     lower_row,
 )

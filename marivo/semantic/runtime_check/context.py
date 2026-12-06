@@ -15,10 +15,7 @@ from marivo._kernel.refs import (
     SemanticKind,
     SemanticKindTag,
 )
-from marivo.datasource.spi import (
-    AuthoringScope,
-    DatasourceConnectionService,
-)
+from marivo.datasource.runtime_spi import AuthoringScope, DatasourceConnectionService
 from marivo.semantic.catalog_model.inputs import CatalogInputLookup
 from marivo.semantic.catalog_model.objects import lookup_state
 

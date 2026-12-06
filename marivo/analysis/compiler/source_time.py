@@ -18,7 +18,7 @@ from marivo.analysis.model.time_authority import (
     SourceTimeAuthority,
     WallClockSourceTime,
 )
-from marivo.datasource.spi import (
+from marivo.datasource.runtime_spi import (
     DEFAULT_BACKEND_TYPE,
     TemporalExpressionError,
     localize,
@@ -27,7 +27,7 @@ from marivo.datasource.spi import (
     timestamp,
     timestamp_is_instant,
 )
-from marivo.datasource.spi import parse_strptime as native_strptime
+from marivo.datasource.runtime_spi import parse_strptime as native_strptime
 from marivo.semantic.errors import SourceTimezoneMissing
 from marivo.semantic.spi import (
     DateParse,

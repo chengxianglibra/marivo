@@ -16,7 +16,7 @@ from marivo.analysis.compiler.calendar import KEY_TYPE, reusable_date_day
 from marivo.analysis.compiler.source_time import _raw_lineage, source_time
 from marivo.analysis.materialization.time_filter import _raw_for, _resolved
 from marivo.analysis.model.time_authority import SourceTimeAuthority
-from marivo.datasource.spi import localize, query_dialect, timestamp
+from marivo.datasource.runtime_spi import localize, query_dialect, timestamp
 from marivo.semantic.spi import (
     StrptimeParse,
     TargetDimensionContract,

@@ -18,7 +18,7 @@ from marivo.analysis.model.data_types import (
     TimestampDataType,
 )
 from marivo.analysis.model.execution_errors import MaterializationError
-from marivo.datasource.spi import (
+from marivo.datasource.runtime_spi import (
     DURATION_UNIT_METADATA_KEY,
     TIMESTAMP_UNIT_METADATA_KEY,
     BoundSource,

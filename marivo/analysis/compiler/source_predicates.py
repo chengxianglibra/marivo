@@ -7,7 +7,7 @@ from collections.abc import Mapping
 import ibis.expr.operations as ops
 import ibis.expr.types as ir
 
-from marivo.datasource.spi import query_dialect, query_policy
+from marivo.datasource.runtime_spi import query_dialect, query_policy
 
 
 def string_bytes(value: ir.Value, provider: str) -> ir.Value:

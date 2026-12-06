@@ -18,10 +18,7 @@ from sqlglot import expressions as sge
 
 from marivo.analysis.compiler.errors import DatasetCompilationError
 from marivo.analysis.compiler.source_time import parse_strptime
-from marivo.datasource.spi import (
-    TemporalExpressionError,
-    translated_strptime_format,
-)
+from marivo.datasource.runtime_spi import TemporalExpressionError, translated_strptime_format
 from marivo.semantic.ir import StrptimeParse
 
 ENGINES = ("duckdb", "postgres", "mysql", "trino", "clickhouse")

@@ -80,12 +80,12 @@ from marivo.analysis.model.execution_errors import MaterializationError
 from marivo.analysis.model.frame_contracts import frame_backing
 from marivo.analysis.model.frame_metadata import EvaluationRecord, FrameResultMetadata
 from marivo.analysis.model.optimization_policy import OptimizationPolicy
-from marivo.datasource.spi import (
+from marivo.datasource.runtime_spi import (
     SourceSession,
-    TableSourceIR,
     default_datasource,
     require_profile_for_backend_type,
 )
+from marivo.datasource.spi import TableSourceIR
 from marivo.semantic.errors import SemanticExpressionError
 from marivo.semantic.reader import SemanticProject
 from tests.formal._smt import prove_unsat

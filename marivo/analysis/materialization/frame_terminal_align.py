@@ -9,7 +9,7 @@ from marivo.analysis.compiler.query_program import FrameCombineProgram
 from marivo.analysis.compiler.source_predicates import string_bytes
 from marivo.analysis.model.data_schema import DataSchema
 from marivo.analysis.model.data_types import DataColumn
-from marivo.datasource.spi import SourceSession
+from marivo.datasource.runtime_spi import SourceSession
 
 ALIGN_ORDER = ("__frame_align_side", "__frame_align_position")
 _PRESENT = "__frame_alignment_present"

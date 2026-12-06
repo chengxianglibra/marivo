@@ -40,7 +40,7 @@ from marivo.analysis.model.optimization_rules import FusionLawId, OptimizationRu
 from marivo.analysis.model.slot_roles import StageObligations
 from marivo.analysis.model.time_authority import SourceTimeAuthority
 from marivo.analysis.model.unique_keys import UniqueKeys
-from marivo.datasource.spi import DEFAULT_BACKEND_TYPE
+from marivo.datasource.runtime_spi import DEFAULT_BACKEND_TYPE
 
 if TYPE_CHECKING:
     from marivo._definition.expressions import MetricNode

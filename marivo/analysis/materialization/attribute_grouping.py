@@ -19,7 +19,7 @@ from marivo.analysis.compiler.query_stages import (
 )
 from marivo.analysis.materialization.ordinary_key_admission import stored_key_field
 from marivo.analysis.materialization.prepared_sources import PreparedSources
-from marivo.datasource.spi import GroupingSetsAggregate, SourceSession
+from marivo.datasource.runtime_spi import GroupingSetsAggregate, SourceSession
 
 
 def _stored_attribute_input(

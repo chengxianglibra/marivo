@@ -51,7 +51,7 @@ from marivo.analysis.model.unique_keys import UNKNOWN_UNIQUE_KEYS, UniqueKeys
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from marivo.datasource.spi import DatasourceConnectionConfig
+    from marivo.datasource.runtime_spi import DatasourceConnectionConfig
     from marivo.semantic.spi import CompiledSemanticState
 
 

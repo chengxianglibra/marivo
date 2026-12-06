@@ -337,7 +337,7 @@ Governed Source/backend capabilities apply equally to `default`.
 ## SQL planning capabilities
 
 Internal consumers read the immutable provider profile through
-`marivo.datasource.spi.query_dialect(backend_type)`. It specifies the conditional
+`marivo.datasource.runtime_spi.query_dialect(backend_type)`. It specifies the conditional
 aggregate syntax, support for SQL window frames and grouping sets, and whether
 a windowed `SUM` over a nullable input returns SQL `NULL` for an empty or all-`NULL`
 frame. The calling rewrite still owns its arithmetic, key and demand checks.
@@ -353,4 +353,4 @@ defaults for sources without a registered dialect.
 - [authoring.py](../../../marivo/datasource/store/authoring.py) and [builders.py](../../../marivo/datasource/store/builders.py) own typed specs and their public constructors.
 - [declarations.py](../../../marivo/datasource/store/declarations.py) and [loader.py](../../../marivo/datasource/store/loader.py) own registration and loading. [authoring_store.py](../../../marivo/datasource/store/authoring_store.py) owns discovery evidence persistence.
 - [credentials](../../../marivo/datasource/credentials/) owns credential declarations, resolution and the user-global secret cache.
-- [spi.py](../../../marivo/datasource/spi.py) provides the internal datasource contracts used by Analysis and Semantic.
+- [spi.py](../../../marivo/datasource/spi.py) provides the declaration-layer contracts (source IR, errors, credential inputs and backend protocols) used by Analysis and Semantic, and [runtime_spi.py](../../../marivo/datasource/runtime_spi.py) provides governed reads, engines, inspection and stores.

@@ -23,7 +23,7 @@ from marivo.analysis.compiler.source_time import (
 from marivo.analysis.materialization.encoded_time import encoded_time
 from marivo.analysis.model.time_authority import SourceTimeAuthority
 from marivo.analysis.model.time_facts import FrameSourceTime, capture_source_times
-from marivo.datasource.spi import localize, timestamp
+from marivo.datasource.runtime_spi import localize, timestamp
 from marivo.semantic.errors import SemanticError
 from marivo.semantic.spi import (
     CompiledSemanticState,

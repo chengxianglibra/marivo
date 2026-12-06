@@ -2645,7 +2645,7 @@ import marivo.analysis as mv
 from marivo.analysis.session.core import Session
 from marivo.analysis.errors import AnalysisError
 from marivo.datasource.runtime.adapters import SourceSession
-from marivo.datasource.spi import DatasourceConnectionConfig
+from marivo.datasource.runtime_spi import DatasourceConnectionConfig
 from marivo.semantic.reader import SemanticProject
 os.environ['MARIVO_PROJECT_ROOT'] = sys.argv[1]
 def forbidden(*args, **kwargs):

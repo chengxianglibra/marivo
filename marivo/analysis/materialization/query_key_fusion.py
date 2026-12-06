@@ -74,7 +74,7 @@ from marivo.analysis.materialization.source_query_policy import (
 if TYPE_CHECKING:
     from marivo.analysis.materialization.prepared_sources import PreparedSources
     from marivo.analysis.model.optimization_policy import OptimizationPolicy
-    from marivo.datasource.spi import SourceSession
+    from marivo.datasource.runtime_spi import SourceSession
 
 
 def _fuse_parameter_blocks(prepared: PreparedSources, lowered: LoweredQuery) -> LoweredQuery:

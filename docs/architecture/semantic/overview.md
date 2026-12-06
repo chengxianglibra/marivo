@@ -107,7 +107,7 @@ recoverable nominal Entity/Field authority or hidden Metric state.
 
 | Responsibility | Code |
 | --- | --- |
-| Physical adapters and managed reads | [datasource SPI](../../../marivo/datasource/spi.py), [datasource runtime](../../../marivo/datasource/runtime/) |
+| Physical adapters and managed reads | [datasource SPI](../../../marivo/datasource/spi.py), [datasource runtime SPI](../../../marivo/datasource/runtime_spi.py), [datasource runtime](../../../marivo/datasource/runtime/) |
 | Declaration capture and restricted syntax | [Authoring](../../../marivo/semantic/authoring/), [AST rules](../../../marivo/semantic/static_check/ast_rules.py) |
 | Project assembly and materialization | [loader.py](../../../marivo/semantic/loader.py), [reader.py](../../../marivo/semantic/reader.py), [assembly checks](../../../marivo/semantic/static_check/assembly.py), [materializer.py](../../../marivo/semantic/runtime_check/materializer.py) |
 | Catalog, snapshots and preview | [catalog.py](../../../marivo/semantic/catalog.py), [Catalog objects and index](../../../marivo/semantic/catalog_model/), [preview execution](../../../marivo/semantic/catalog_previews.py) |

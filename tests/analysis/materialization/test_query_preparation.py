@@ -40,7 +40,7 @@ from marivo.analysis.session.core import Session
 from marivo.datasource.engines.calendar_relations import CalendarData, memory_calendar
 from marivo.datasource.runtime import backends as backends
 from marivo.datasource.runtime.adapters import SourceSession
-from marivo.datasource.spi import DatasourceConnectionConfig
+from marivo.datasource.runtime_spi import DatasourceConnectionConfig
 from marivo.semantic._expression_values import DimensionExpression, NumericMetric, RowPredicate
 from marivo.semantic.catalog_model.objects import Entity
 from marivo.semantic.errors import SemanticExpressionError

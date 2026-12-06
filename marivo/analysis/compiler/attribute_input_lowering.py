@@ -33,7 +33,7 @@ from marivo.analysis.core.attribute import (
 )
 from marivo.analysis.core.value_types import ibis_type
 from marivo.analysis.model.summary_traits import summary_trait
-from marivo.datasource.spi import QueryDialectProfile, grouping_sets_aggregate
+from marivo.datasource.runtime_spi import QueryDialectProfile, grouping_sets_aggregate
 from marivo.semantic.spi import (
     NumericCheck,
     NumericValue,

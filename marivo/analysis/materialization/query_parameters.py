@@ -40,12 +40,12 @@ from marivo.analysis.model.data_types import (
     TimestampDataType,
 )
 from marivo.analysis.model.errors import reject
-from marivo.datasource.spi import KeyRows, calendar_data, query_policy
+from marivo.datasource.runtime_spi import KeyRows, calendar_data, query_policy
 
 if TYPE_CHECKING:
     from marivo.analysis.compiler.optimization import InvocationMemo
     from marivo.analysis.materialization.prepared_sources import PreparedSources
-    from marivo.datasource.spi import SourceSession
+    from marivo.datasource.runtime_spi import SourceSession
     from marivo.semantic.spi import CompiledSemanticState
 
 

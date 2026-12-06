@@ -62,7 +62,7 @@ from marivo.analysis.materialization.query_parameters import instantiate
 from marivo.analysis.methods.carriers.stages import StageOutput
 from marivo.analysis.model.data_types import DataColumn, ScalarDataType
 from marivo.analysis.model.programs import FormulaInput
-from marivo.datasource.spi import SourceSession
+from marivo.datasource.runtime_spi import SourceSession
 from marivo.semantic.spi import NumericCheck
 
 

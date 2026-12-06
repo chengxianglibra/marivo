@@ -8,7 +8,7 @@ from marivo.analysis.compiler.source_predicates import (
     distinct_returned_keys,
 )
 from marivo.analysis.compiler.source_predicates import string_bytes as _string_bytes
-from marivo.datasource.spi import query_dialect
+from marivo.datasource.runtime_spi import query_dialect
 
 
 def _distinct(expression: ir.Table, provider: str) -> ir.Table:

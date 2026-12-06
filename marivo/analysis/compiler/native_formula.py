@@ -17,7 +17,7 @@ from marivo.analysis.compiler.source_predicates import (
 )
 from marivo.analysis.core.value_types import data_type, ibis_type
 from marivo.analysis.model.data_types import DurationDataType
-from marivo.datasource.spi import query_dialect
+from marivo.datasource.runtime_spi import query_dialect
 from marivo.semantic.spi import (
     NumericCheck,
     NumericValue,

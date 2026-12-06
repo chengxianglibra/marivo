@@ -13,7 +13,7 @@ import marivo.semantic as ms
 from marivo.analysis.model.result_reference import FrameReferenceWire
 from marivo.analysis.session import read_spi
 from marivo.analysis.session.read_spi import FrameSnapshot, StoredSessions
-from marivo.datasource import spi as source_spi
+from marivo.datasource import runtime_spi as source_spi
 from marivo.datasource.engines.query import EngineQueryPolicy, QueryDialectProfile
 from marivo.semantic import spi as semantic_spi
 

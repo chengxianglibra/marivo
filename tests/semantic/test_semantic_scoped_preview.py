@@ -550,7 +550,7 @@ def test_metric_preview_reuses_physical_partition_preflight(
             ),
         )
 
-    monkeypatch.setattr("marivo.datasource.spi.inspect_resolved_source", inspect_source)
+    monkeypatch.setattr("marivo.datasource.runtime_spi.inspect_resolved_source", inspect_source)
     metric = catalog.get("metric:sales.revenue")
     scope = (
         md.partition({"region": "east"}, max_rows=10, timeout_seconds=30)

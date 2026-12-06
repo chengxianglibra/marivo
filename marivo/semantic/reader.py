@@ -15,12 +15,8 @@ from marivo._kernel.config import AUTHORED_DIR, SEMANTIC_DIR, load_semantic_laye
 from marivo._kernel.project import resolve_project_root
 from marivo._kernel.refs import Ref, SemanticKindTag
 from marivo._kernel.symbolic import LookupSymbol, native_symbol_ref
-from marivo.datasource.spi import (
-    DatasourceConnectionConfig,
-    DatasourceConnectionService,
-    DatasourceIR,
-    current_resolver,
-)
+from marivo.datasource.runtime_spi import DatasourceConnectionConfig, DatasourceConnectionService
+from marivo.datasource.spi import DatasourceIR, current_resolver
 from marivo.semantic.catalog import SemanticCatalog
 from marivo.semantic.compiled_types import CompiledSemanticState
 from marivo.semantic.errors import (

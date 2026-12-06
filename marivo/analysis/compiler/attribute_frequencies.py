@@ -20,7 +20,7 @@ from marivo.analysis.compiler.source_aggregates import admit_source_aggregate
 from marivo.analysis.errors import AnalysisStageUnavailableError
 from marivo.analysis.model.data_types import DataColumn, DataType
 from marivo.analysis.model.summary_traits import summary_trait
-from marivo.datasource.spi import native_aggregate
+from marivo.datasource.runtime_spi import native_aggregate
 from marivo.semantic.spi import lower_row
 
 if TYPE_CHECKING:

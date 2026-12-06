@@ -42,15 +42,13 @@ from marivo._kernel.symbolic import (
     native_symbol_ref,
     symbol_from_ref,
 )
-from marivo.datasource.spi import (
+from marivo.datasource.runtime_spi import (
     PREVIEW_DEFAULT_LIMIT,
-    AiContextIR,
     AuthoringScope,
     DatasourceConnectionService,
     PreviewResult,
-    QueryParamScalar,
-    QueryParamScalarList,
 )
+from marivo.datasource.spi import AiContextIR, QueryParamScalar, QueryParamScalarList
 from marivo.semantic import _catalog_definition
 from marivo.semantic._catalog_navigation import build_search_documents, describe_entry, related_page
 from marivo.semantic.catalog_entries import (

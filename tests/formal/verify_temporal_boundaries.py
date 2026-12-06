@@ -23,7 +23,7 @@ from marivo.analysis.compiler.member_version import version_predicate
 from marivo.analysis.compiler.source_time import source_time, source_time_predicate
 from marivo.analysis.materialization.temporal_sql import lower_temporal
 from marivo.analysis.session.core import Session
-from marivo.datasource.spi import QueryDialectProfile, query_dialect
+from marivo.datasource.runtime_spi import QueryDialectProfile, query_dialect
 from marivo.semantic.ir import TimestampParse
 from marivo.semantic.reader import SemanticProject
 from marivo.semantic.static_check.source_timezone import DeclaredSourceTimezone

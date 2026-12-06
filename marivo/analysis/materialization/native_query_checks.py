@@ -30,7 +30,7 @@ from marivo.analysis.model.optimization_policy import (
     OptimizationPolicy,
 )
 from marivo.analysis.model.slot_roles import StageObligations
-from marivo.datasource.spi import query_policy
+from marivo.datasource.runtime_spi import query_policy
 from marivo.semantic.spi import NumericCheck
 
 

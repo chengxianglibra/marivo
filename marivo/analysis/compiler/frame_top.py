@@ -26,7 +26,7 @@ from marivo.analysis.core.frame_operations import SourceFrameInput
 from marivo.analysis.model.data_schema import DataAxis, DataSchema
 from marivo.analysis.model.data_types import ScalarDataType
 from marivo.analysis.model.frame_contracts import CheckedStageInputT
-from marivo.datasource.spi import query_dialect
+from marivo.datasource.runtime_spi import query_dialect
 from marivo.semantic.spi import NumericCheck
 
 

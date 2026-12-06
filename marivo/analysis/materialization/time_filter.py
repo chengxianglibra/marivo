@@ -18,7 +18,7 @@ from marivo.analysis.compiler.source_time import (
     endpoint_rewrite_safe,
 )
 from marivo.analysis.materialization.encoded_time import EncodedTime
-from marivo.datasource.spi import (
+from marivo.datasource.runtime_spi import (
     DEFAULT_BACKEND_TYPE,
     governed_parse_operation,
     localize,

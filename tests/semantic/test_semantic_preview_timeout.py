@@ -234,7 +234,7 @@ def _probe(
             _project_root=project_root,
         )
 
-    monkeypatch.setattr("marivo.datasource.spi.inspect_resolved_source", inspect_source)
+    monkeypatch.setattr("marivo.datasource.runtime_spi.inspect_resolved_source", inspect_source)
     monkeypatch.setattr(
         "marivo.datasource.engines.mysql.execute_provider_statement",
         lambda *_args, **_kwargs: ({"@@session.max_execution_time": 30000},),

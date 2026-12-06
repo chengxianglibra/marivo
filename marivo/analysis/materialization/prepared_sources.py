@@ -23,7 +23,7 @@ if TYPE_CHECKING:
     from marivo.analysis.methods.carriers.stages import StageOutput
     from marivo.analysis.model.frame_contracts import CheckReceipt
     from marivo.analysis.model.time_facts import FrameSourceTime
-    from marivo.datasource.spi import BoundSource, CompiledRead, SourceSession
+    from marivo.datasource.runtime_spi import BoundSource, CompiledRead, SourceSession
 
 
 @dataclass(frozen=True, slots=True, eq=False)

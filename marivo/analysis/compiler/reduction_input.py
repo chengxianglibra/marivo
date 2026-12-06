@@ -7,7 +7,7 @@ from marivo._definition.expressions import EntityCount, SourceAggregate, SourceW
 from marivo._definition.observations import CalendarGrouping
 from marivo._definition.types import CalendarCoordinate, FieldRead, IntervalCoordinate
 from marivo.analysis.model.data_types import DurationDataType
-from marivo.datasource.spi import DEFAULT_BACKEND_TYPE
+from marivo.datasource.runtime_spi import DEFAULT_BACKEND_TYPE
 
 
 @dataclass(frozen=True, slots=True)

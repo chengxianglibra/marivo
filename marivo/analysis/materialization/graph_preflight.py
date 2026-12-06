@@ -11,7 +11,7 @@ import ibis.expr.types as ir
 
 from marivo._kernel.numeric_types import exact_unsigned
 from marivo._kernel.refs import ref
-from marivo.datasource.spi import (
+from marivo.datasource.runtime_spi import (
     BoundSource,
     GroupingSetsAggregate,
     PhysicalRequirement,

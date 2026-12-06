@@ -43,7 +43,7 @@ from marivo.analysis.materialization.query_plan_transport import _consumers
 from marivo.analysis.materialization.sample_candidates import SampleCandidates
 from marivo.analysis.model.data_types import DataColumn, DataType
 from marivo.analysis.model.programs import FormulaInput
-from marivo.datasource.spi import SourceSession
+from marivo.datasource.runtime_spi import SourceSession
 from marivo.semantic.spi import NumericCheck
 
 

@@ -36,7 +36,7 @@ from marivo.analysis.methods.carriers import frame_calendar
 from marivo.analysis.model.data_schema import CalendarDataAxis, DataAxis, DataSchema
 from marivo.analysis.model.errors import reject
 from marivo.analysis.model.execution_errors import MaterializationError
-from marivo.datasource.spi import (
+from marivo.datasource.runtime_spi import (
     SourceSession,
     calendar_data,
     calendar_range,

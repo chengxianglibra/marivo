@@ -10,7 +10,7 @@ from marivo.analysis.dsl.frame_factory import frame_from_storage
 from marivo.analysis.materialization.frame_services import LocalFrameServices
 
 if TYPE_CHECKING:
-    from marivo.datasource.spi import DatasourceConnectionConfig
+    from marivo.datasource.runtime_spi import DatasourceConnectionConfig
 
 
 def reopen_frame(

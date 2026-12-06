@@ -70,9 +70,7 @@ from marivo.analysis.model.optimization_policy import (
     DEFAULT_OPTIMIZATION_POLICY,
     OptimizationPolicy,
 )
-from marivo.datasource.spi import (
-    SourceSession,
-)
+from marivo.datasource.runtime_spi import SourceSession
 
 
 def _prepare_dependent_read(

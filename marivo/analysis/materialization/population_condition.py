@@ -48,7 +48,7 @@ from marivo.analysis.materialization.population_domains import PrepareDomain, _d
 from marivo.analysis.materialization.population_relations import traverse_membership_paths
 from marivo.analysis.model.errors import reject
 from marivo.analysis.model.time_facts import FrameSourceTime
-from marivo.datasource.spi import expression_backend_name
+from marivo.datasource.runtime_spi import expression_backend_name
 from marivo.semantic.spi import (
     CompiledSemanticState,
     normalize_target_entity,

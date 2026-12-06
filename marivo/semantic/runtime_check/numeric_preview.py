@@ -32,7 +32,7 @@ from marivo._definition.graph import children, direct_refs, walk
 from marivo._definition.relations import PopulationContains
 from marivo._definition.types import field_read_key
 from marivo._kernel.refs import SemanticKind, ref
-from marivo.datasource.spi import (
+from marivo.datasource.runtime_spi import (
     SourceSession,
     aggregate_operation,
     aggregate_repair_action,

@@ -34,7 +34,8 @@ from marivo.datasource.engines.statements import (
 from marivo.datasource.errors import DatasourceSourceCapabilityError
 from marivo.datasource.metadata_types import TableMetadata
 from marivo.datasource.runtime import adapters as adapters
-from marivo.datasource.spi import TableSourceIR, default_datasource
+from marivo.datasource.runtime_spi import default_datasource
+from marivo.datasource.spi import TableSourceIR
 from tests.support.execution_logs import execution_records
 
 

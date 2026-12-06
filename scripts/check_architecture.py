@@ -30,6 +30,7 @@ ImportTarget: TypeAlias = tuple[str, str]
 SHARED_PACKAGES = {"_kernel", "_definition", "_authoring", "_help"}
 SPI_MODULES = {
     "marivo.datasource.spi",
+    "marivo.datasource.runtime_spi",
     "marivo.semantic.spi",
     "marivo.analysis.read_spi",
     "marivo.analysis.session.read_spi",

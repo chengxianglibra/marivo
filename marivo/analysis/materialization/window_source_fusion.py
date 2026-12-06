@@ -35,7 +35,7 @@ from marivo.analysis.materialization.query_parameters import parameter_data
 from marivo.analysis.materialization.query_plan_transport import _consumers
 from marivo.analysis.methods.carriers.stages import StageOutput
 from marivo.analysis.model.time_authority import CivilDateSourceTime
-from marivo.datasource.spi import calendar_data
+from marivo.datasource.runtime_spi import calendar_data
 from marivo.semantic.spi import CompiledSemanticState, lower_row, normalize_target_entity
 
 

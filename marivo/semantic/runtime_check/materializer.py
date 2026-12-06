@@ -18,16 +18,18 @@ from marivo._kernel.compat import UTC
 from marivo._kernel.refs import EntityKind, Ref, SemanticKindTag
 from marivo._kernel.refs import ref as ref_factory
 from marivo.datasource.errors import DatasourceError
-from marivo.datasource.spi import (
+from marivo.datasource.runtime_spi import (
     AuthoringScope,
+    apply_scope,
+    read_json_source,
+    table_source_expression,
+)
+from marivo.datasource.spi import (
     DatasourceIR,
     QueryParamScalar,
     QueryParamScalarList,
-    apply_scope,
     injected_values,
-    read_json_source,
     redact,
-    table_source_expression,
 )
 from marivo.semantic._expression_binding import evaluate_expression_body
 from marivo.semantic.compiled_types import CompiledSemanticState

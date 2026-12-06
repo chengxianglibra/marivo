@@ -47,7 +47,7 @@ from marivo.semantic import load
 from marivo.semantic.spi import CompiledSemanticState, catalog_state
 
 if TYPE_CHECKING:
-    from marivo.datasource.spi import DatasourceConnectionConfig
+    from marivo.datasource.runtime_spi import DatasourceConnectionConfig
 
 _CANNOT_SAVE = "source observation cannot be retained for cold attribution"
 _SourceIdentity = tuple[int, tuple[int, ...]]

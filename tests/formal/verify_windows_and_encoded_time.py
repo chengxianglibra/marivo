@@ -37,7 +37,7 @@ from marivo.analysis.materialization.temporal_sql import lower_temporal
 from marivo.analysis.materialization.time_filter import optimize_time
 from marivo.analysis.model.errors import CoreRuleError
 from marivo.analysis.model.time_authority import SourceTimeAuthority
-from marivo.datasource.spi import localize, timestamp
+from marivo.datasource.runtime_spi import localize, timestamp
 from marivo.semantic.ir import DateParse, HourPrefixParse
 from marivo.semantic.reader import SemanticProject
 from marivo.semantic.static_check.source_timezone import DeclaredSourceTimezone

@@ -6,7 +6,8 @@ from pathlib import Path
 from typing import Protocol
 
 from marivo._kernel.refs import Ref, SemanticKindTag
-from marivo.datasource.spi import DatasourceConnectionService, DatasourceIR
+from marivo.datasource.runtime_spi import DatasourceConnectionService
+from marivo.datasource.spi import DatasourceIR
 from marivo.semantic.errors import SemanticError
 from marivo.semantic.readiness import ReadinessReport
 from marivo.semantic.runtime_check.materializer import MaterializerProject

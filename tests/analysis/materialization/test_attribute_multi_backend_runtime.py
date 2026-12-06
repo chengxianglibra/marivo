@@ -15,7 +15,7 @@ import pytest
 import marivo.analysis as mv
 from marivo.analysis.core.attribute import AttributeInputError
 from marivo.analysis.core.frame_method_facts import FrameShapleyMethod
-from marivo.datasource.spi import native_aggregate
+from marivo.datasource.runtime_spi import native_aggregate
 from marivo.semantic.reader import SemanticProject
 from tests.analysis.numeric.test_remote_numeric_query import _project
 from tests.datasource.source_cases import SourceData, source_case, source_params

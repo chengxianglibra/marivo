@@ -33,7 +33,7 @@ from marivo.analysis.materialization.source_types import (
 )
 from marivo.analysis.model.data_types import DecimalDataType, DurationDataType, ScalarDataType
 from marivo.analysis.model.time_facts import FrameSourceTime
-from marivo.datasource.spi import (
+from marivo.datasource.runtime_spi import (
     DURATION_UNIT_METADATA_KEY,
     TIMESTAMP_UNIT_METADATA_KEY,
     BoundSource,

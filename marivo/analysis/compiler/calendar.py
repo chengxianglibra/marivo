@@ -13,7 +13,7 @@ from marivo._definition.types import CalendarCoordinate, IntervalCoordinate
 from marivo._kernel.temporal import Grain
 from marivo._kernel.timezones import normalize_timezone, same_timezone
 from marivo.analysis.compiler import source_time
-from marivo.datasource.spi import localize, query_dialect, render, timestamp
+from marivo.datasource.runtime_spi import localize, query_dialect, render, timestamp
 
 KEY_TYPE = dt.Timestamp(timezone="UTC", scale=6)
 

@@ -11,7 +11,7 @@ from marivo.analysis.compiler.lowered_query import LoweredRead
 from marivo.analysis.compiler.query_program import ResultProgram
 from marivo.analysis.compiler.query_stages import SourceReadStage, read_reduction, require_reduction
 from marivo.analysis.model.data_types import DecimalDataType, ScalarDataType
-from marivo.datasource.spi import SourceSession, physical_fields
+from marivo.datasource.runtime_spi import SourceSession, physical_fields
 
 
 def qualified_query_provider(owner: SourceSession) -> bool:

@@ -26,7 +26,7 @@ from marivo._kernel.refs import (
     SemanticKindTag,
 )
 from marivo.datasource.errors import DatasourceError
-from marivo.datasource.spi import (
+from marivo.datasource.runtime_spi import (
     METRIC_PREVIEW_SAMPLE_SIZE,
     PREVIEW_DEFAULT_LIMIT,
     AuthoringScope,
@@ -35,15 +35,13 @@ from marivo.datasource.spi import (
     PreviewResult,
     PreviewSamplePolicy,
     PreviewWarning,
-    QueryParamScalar,
-    QueryParamScalarList,
-    backend_errors,
     preview_from_pandas,
     preview_ibis_table,
     require_profile_for_backend_type,
     timestamp_is_instant,
     validate_preview_limit,
 )
+from marivo.datasource.spi import QueryParamScalar, QueryParamScalarList, backend_errors
 from marivo.semantic.catalog_model.inputs import CatalogInputLookup
 from marivo.semantic.catalog_model.objects import lookup_registry, lookup_value
 from marivo.semantic.catalog_model.refs import (

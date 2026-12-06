@@ -15,7 +15,7 @@ from ibis.expr.builders import WindowBuilder
 from marivo._definition.observations import WindowGroup
 from marivo._definition.windows import AllHistory, Since, ToDate, TrailingDuration, TrailingPeriods
 from marivo._kernel.timezones import normalize_timezone
-from marivo.datasource.spi import calendar_data
+from marivo.datasource.runtime_spi import calendar_data
 from marivo.semantic.spi import NumericValue, force_cast, native_mean, numeric_binary
 
 _ORDINAL = "__window_ordinal"

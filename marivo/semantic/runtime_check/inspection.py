@@ -21,15 +21,13 @@ from marivo.datasource.errors import (
     DatasourceCredentialError,
     DatasourceCredentialScopeError,
 )
-from marivo.datasource.spi import (
-    CsvSourceIR,
+from marivo.datasource.runtime_spi import (
     DatasourceConnectionService,
-    JsonSourceIR,
     SourceInspection,
-    backend_errors,
     inspect_in_project,
     probe_backend,
 )
+from marivo.datasource.spi import CsvSourceIR, JsonSourceIR, backend_errors
 from marivo.semantic.catalog_model.objects import lookup_registry, lookup_state
 from marivo.semantic.errors import SemanticError, repair
 from marivo.semantic.ir import EntityIR

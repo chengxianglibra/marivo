@@ -27,7 +27,7 @@ from marivo.analysis.dsl.temporal import exact_scope
 from marivo.analysis.errors import AnalysisError
 from marivo.analysis.materialization.graph_reading import open_manifest
 from marivo.analysis.model.time_grid import instant
-from marivo.datasource import spi as source_time
+from marivo.datasource import runtime_spi as source_time
 from tests.analysis.materialization.domain_recovery_worker import snapshot
 from tests.shared_fixtures import (
     DSL_NAMES,

@@ -17,11 +17,8 @@ from marivo._kernel.refs import (
     SemanticKind,
     SemanticKindTag,
 )
-from marivo.datasource.spi import (
-    AuthoringScope,
-    QueryParamScalar,
-    QueryParamScalarList,
-)
+from marivo.datasource.runtime_spi import AuthoringScope
+from marivo.datasource.spi import QueryParamScalar, QueryParamScalarList
 from marivo.semantic.errors import ErrorKind, SemanticRuntimeError, _raise
 from marivo.semantic.runtime_check.materializer import Materializer, MaterializerProject
 

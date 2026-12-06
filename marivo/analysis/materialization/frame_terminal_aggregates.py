@@ -21,7 +21,7 @@ from marivo.analysis.compiler.query_program import FrameProgram
 from marivo.analysis.compiler.source_predicates import aggregate_returned_keys, string_bytes
 from marivo.analysis.core.value_types import ibis_type
 from marivo.analysis.model.data_schema import DataSchema
-from marivo.datasource.spi import SourceSession
+from marivo.datasource.runtime_spi import SourceSession
 
 
 def _slot(expression: ir.Table, schema: DataSchema, item: ValueExpression) -> ir.Value | None:

@@ -12,7 +12,7 @@ import ibis.expr.operations as ops
 from marivo._definition.types import CalendarCoordinate
 from marivo.analysis.compiler.query_stages import PeriodFilter, ReductionRead, SourceReadStage
 from marivo.analysis.materialization.date_day_keys import physical_day_key
-from marivo.datasource.spi import localize, profile_for_backend_type, timestamp
+from marivo.datasource.runtime_spi import localize, profile_for_backend_type, timestamp
 
 
 def _origin(value: ops.Value) -> ops.Value:

@@ -5,7 +5,7 @@ from pathlib import Path
 import ibis
 import pytest
 
-from marivo.datasource.spi import query_dialect
+from marivo.datasource.runtime_spi import query_dialect
 from tests.datasource.source_cases import SourceData, source_case, source_params
 
 PROFILES = (

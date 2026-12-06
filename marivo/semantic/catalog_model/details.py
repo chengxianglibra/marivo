@@ -28,11 +28,8 @@ from marivo._kernel.symbolic import (
     symbol_factory,
     symbol_from_ref,
 )
-from marivo.datasource.spi import (
-    DEFAULT_DATASOURCE_DESCRIPTION,
-    DEFAULT_DATASOURCE_NAME,
-    credential_labels,
-)
+from marivo.datasource.runtime_spi import DEFAULT_DATASOURCE_DESCRIPTION, DEFAULT_DATASOURCE_NAME
+from marivo.datasource.spi import credential_labels
 from marivo.semantic.ir import (
     SourceLocation,
 )

@@ -12,7 +12,7 @@ from marivo._kernel.data_render import _display_help
 from marivo._kernel.refs import SemanticKind
 from marivo._kernel.render import RenderableResult
 from marivo._kernel.symbolic import symbol_factory as ref_factory
-from marivo.datasource.spi import PreviewResult
+from marivo.datasource.runtime_spi import PreviewResult
 from marivo.introspection.capabilities.registry import TypeContractSpec
 from marivo.introspection.live.model import LiveHelpTarget
 from marivo.introspection.live.targets import semantic_target

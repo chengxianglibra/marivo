@@ -8,7 +8,7 @@ from typing import Literal
 from typing_extensions import override
 
 from marivo._kernel.render import Card, RenderableResult
-from marivo.datasource.spi import PreviewResult
+from marivo.datasource.runtime_spi import PreviewResult
 from marivo.semantic.ir import (
     CsvSourceIR,
     EntitySourceIR,

@@ -9,10 +9,12 @@ from marivo.analysis.model.optimization_policy import (
     DEFAULT_OPTIMIZATION_POLICY,
     OptimizationPolicy,
 )
-from marivo.datasource.spi import (
-    governed_temporal_operation as governed_temporal_operation,
+from marivo.datasource.runtime_spi import governed_temporal_operation as governed_temporal_operation
+from marivo.datasource.runtime_spi import (
+    lower_native_temporal,
+    needs_temporal_lowering,
+    query_dialect,
 )
-from marivo.datasource.spi import lower_native_temporal, needs_temporal_lowering, query_dialect
 
 
 def lower_temporal(

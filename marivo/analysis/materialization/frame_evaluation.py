@@ -66,7 +66,7 @@ from marivo.analysis.model.frame_source_reads import (
     merge_source_reads,
 )
 from marivo.analysis.model.optimization_policy import DEFAULT_OPTIMIZATION_POLICY
-from marivo.datasource.spi import SourceSession
+from marivo.datasource.runtime_spi import SourceSession
 from marivo.semantic.errors import SemanticExpressionError
 
 if TYPE_CHECKING:
