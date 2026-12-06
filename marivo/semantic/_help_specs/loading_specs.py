@@ -118,7 +118,7 @@ SPECS: tuple[AuthoringCapability, ...] = (
     ),
     _capability(
         "versions",
-        "marivo.semantic.versions.versions",
+        "marivo.semantic._versions.versions",
         "List registered semantic versions of a project, newest first. Each strict ms.load() registers the exact executed datasource and semantic files with their domain filter; equal files and scope share one version.",
         output="SemanticVersionList",
         effects=_LOCAL,

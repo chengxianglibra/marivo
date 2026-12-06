@@ -19,6 +19,7 @@ from marivo.introspection.live.targets import semantic_target
 from marivo.semantic._expression_values import MetricExpression, RowExpression
 from marivo.semantic._help_specs.builders import _canonical_link, _target
 from marivo.semantic._help_specs.manifest import REGISTRY
+from marivo.semantic._versions import SemanticVersion, SemanticVersionList
 from marivo.semantic.catalog import SemanticCatalog
 from marivo.semantic.catalog_entries import (
     CatalogFilters,
@@ -54,7 +55,6 @@ from marivo.semantic.runtime_check.results import (
     ValidationReport,
 )
 from marivo.semantic.runtime_check.source_checks import SourceCheckNamespace
-from marivo.semantic.versions import SemanticVersion, SemanticVersionList
 
 show_render = ("show", "render")
 _SHARED_DISPLAY = {

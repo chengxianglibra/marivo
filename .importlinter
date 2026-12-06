@@ -228,7 +228,6 @@ name = Semantic implementation imports stay inside the owning domain
 type = protected
 protected_modules =
     marivo.semantic._aggregate_accuracy
-    marivo.semantic._help_specs
     marivo.semantic._catalog_definition
     marivo.semantic._compiled_state
     marivo.semantic._consumption
@@ -240,6 +239,7 @@ protected_modules =
     marivo.semantic._expression_binding
     marivo.semantic._expression_values
     marivo.semantic._formula_display
+    marivo.semantic._help_specs
     marivo.semantic._ibis_builtin_udf
     marivo.semantic._metric_time_disclosure
     marivo.semantic._model_source
@@ -249,6 +249,7 @@ protected_modules =
     marivo.semantic._paths
     marivo.semantic._rescale
     marivo.semantic._symbolic_binding
+    marivo.semantic._versions
     marivo.semantic.authoring
     marivo.semantic.catalog
     marivo.semantic.catalog_consumption
@@ -283,7 +284,6 @@ protected_modules =
     marivo.semantic.time_format
     marivo.semantic.unit_algebra
     marivo.semantic.version_store
-    marivo.semantic.versions
 allowed_importers =
     marivo.semantic
 

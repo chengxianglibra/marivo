@@ -30,6 +30,7 @@ from marivo._kernel.symbolic import symbol_factory as ref
 from marivo.semantic import errors as errors
 from marivo.semantic import typing as typing
 from marivo.semantic._expression_values import MetricExpression, RowExpression
+from marivo.semantic._versions import SemanticVersion, SemanticVersionList, versions
 from marivo.semantic.authoring import (
     additive_all,
     additive_except,
@@ -121,7 +122,6 @@ from marivo.semantic.runtime_check.source_checks import (
     SourceCheck,
     source_check,
 )
-from marivo.semantic.versions import SemanticVersion, SemanticVersionList, versions
 
 __all__ = [
     "CatalogFilters",
