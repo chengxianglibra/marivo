@@ -23,6 +23,23 @@ Datasource SPI 提供会话、来源元数据和方言策略。Semantic SPI 提�
 [Semantic SPI](../../marivo/semantic/spi.py) ·
 [Analysis 读取 SPI](../../marivo/analysis/session/read_spi.py)
 
+### 声明层与惰性公共包
+
+Datasource 提供两个跨域入口。[`datasource.spi`](../../marivo/datasource/spi.py) 是声明层，
+持有来源 IR、Datasource 错误、凭据输入和后端能力协议。
+[`datasource.runtime_spi`](../../marivo/datasource/runtime_spi.py) 持有受治理读取、引擎、
+检查和存储。声明层模块（`datasource.spi`、`datasource.ir`、`datasource.errors`、
+`datasource.credentials`、`semantic.errors`、`semantic.ir`、`semantic.typing`、
+`ontology.errors`）不导入运行时层，也不导入 `pandas`、`pyarrow`、`numpy` 或 `sqlglot`。
+Import Linter 的 `declaration-layer-no-runtime` 契约检查这一点；
+`tests/surface/test_lazy_imports.py` 另外在子进程中证明运行时不会加载 `ibis`。
+声明层允许使用 `pydantic`。
+
+`datasource`、`semantic`、`analysis` 和 `ontology` 在首次访问公共属性时，通过各自唯一的
+`_initialize_public()` 加载门面。每个包的 `__init__` 用 `__all__` 和 `TYPE_CHECKING`
+块声明公共名字。不在 `__all__` 中的名字直接抛出 `AttributeError`，不加载门面，所以导入
+子模块的开销保持很小。公共名字不能与子模块同名。
+
 ## Analysis 内部分工
 
 | 模块 | 职责 |

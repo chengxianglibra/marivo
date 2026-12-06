@@ -6,6 +6,7 @@
     "marivo.datasource.engines:_load_profile: import_module(f'marivo.datasource.engines.{backend_type}')": "Load one provider from the closed EngineProfile registry.",
     "marivo.datasource:_initialize_public: import_module('marivo.datasource._public')": "Initialize the datasource facade only when a deferred export is requested.",
     "marivo.introspection.live.reflect:import_registered_callable: import_module(module_name)": "Resolve the module from a registered Help callable path.",
+    "marivo.ontology:_initialize_public: import_module('marivo.ontology._public')": "Initialize the ontology facade only when a deferred export is requested.",
     "marivo.semantic:_initialize_public: import_module('marivo.semantic._public')": "Initialize the semantic facade only when a deferred export is requested.",
     "marivo:__getattr__: import_module('marivo._help')": "Load the Help coordinator on its first explicit public lookup."
   },
@@ -13,7 +14,7 @@
   "ARCH005": {
     "Any": 14,
     "cast": 73,
-    "getattr": 214,
+    "getattr": 215,
     "marivo/_definition/deferred.py: file lines": 986,
     "marivo/_help/route.py: local Marivo imports": 4,
     "marivo/analysis/__init__.py: local Marivo imports": 1,

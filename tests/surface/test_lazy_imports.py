@@ -16,10 +16,12 @@ import pytest
 
 import marivo
 import marivo.datasource as md
+import marivo.ontology as mo
 import marivo.semantic as ms
 from marivo._kernel.symbolic import symbol_factory
 from marivo.datasource.credentials.inputs import env
 from marivo.datasource.store.builders import duckdb
+from marivo.ontology.catalog import load as ontology_load
 from marivo.semantic import errors as errors_module
 from marivo.semantic._versions import versions
 from marivo.semantic.catalog_load import load
@@ -58,7 +60,7 @@ RUNTIME_ROOTS = (
     "sqlglot",
     "numpy",
 )
-LAZY_PACKAGES = ["marivo.datasource", "marivo.semantic", "marivo.analysis"]
+LAZY_PACKAGES = ["marivo.datasource", "marivo.semantic", "marivo.analysis", "marivo.ontology"]
 
 
 def _modules_after(code: str) -> set[str]:
@@ -224,3 +226,16 @@ def test_retired_semantic_stubs_stay_reachable_outside_all() -> None:
     assert "aggregate" not in ms.__all__
     with pytest.raises(SemanticExpressionError, match="retired declaration factory"):
         ms.aggregate()
+
+
+@pytest.mark.parametrize("statement", ["import marivo.ontology", "import marivo.ontology.errors"])
+def test_ontology_declaration_imports_skip_runtime(statement: str) -> None:
+    loaded = _modules_after(statement)
+    assert _runtime_modules(loaded) == []
+    assert "marivo.ontology._public" not in loaded
+    assert "marivo.semantic._public" not in loaded
+
+
+def test_ontology_public_names_resolve_to_defining_objects() -> None:
+    assert mo.load is ontology_load
+    assert sorted(mo.__all__) == dir(mo)
