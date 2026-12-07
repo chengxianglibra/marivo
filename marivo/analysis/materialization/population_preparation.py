@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 
 import ibis
+import ibis.expr.operations as ops
 import ibis.expr.types as ir
 
 from marivo._definition.correspondence import coordinate_position
@@ -202,6 +203,53 @@ def _identity_source(
     return source, checks
 
 
+def _prepare_identity_population(
+    node: SourceIdentities,
+    entities: Mapping[str, ir.Table],
+    state: CompiledSemanticState,
+    prepare_fields: PrepareFields,
+    key_groups: tuple[tuple[str, ...], ...],
+    columns: tuple[str, ...],
+    *,
+    source_times: list[FrameSourceTime] | None,
+    consumption_timezone: str,
+) -> PreparedPopulation:
+    source, checks = _identity_source(
+        node,
+        entities,
+        state,
+        prepare_fields,
+        source_times=source_times,
+        consumption_timezone=consumption_timezone,
+    )
+    entity_path = node.entity.ref.path
+    keys = state.registry.entities[entity_path].primary_key
+    identity = {slot: source[key] for slot, key in zip(columns, keys, strict=True)}
+    # An unjoined table's physical key metadata can prove nullability.
+    if (
+        node.predicate is None
+        and isinstance(entities[entity_path].op(), ops.DatabaseTable)
+        and all(not value.type().nullable for value in identity.values())
+    ):
+        output = source.select(**identity)
+    else:
+        null_key = "__identity_null"
+        checked = source.select(
+            **identity, **{null_key: ibis.or_(*(value.isnull() for value in identity.values()))}
+        )
+        checks += scoped_checks(
+            checked, ((null_key, "non-null complete identity keys", entity_path),), columns
+        )
+        output = checked.select(*columns)
+    return PreparedPopulation(
+        output,
+        key_groups,
+        checks,
+        unique_keys=UniqueKeys(columns, (columns,)),
+        member_source=source,
+    )
+
+
 def bind_population(
     definition: PopulationDependency,
     entities: Mapping[str, ir.Table],
@@ -295,34 +343,15 @@ def _prepare_population(
             prepare_domain=prepare_domain,
         )
     if isinstance(node, SourceIdentities):
-        source, source_checks = _identity_source(
+        return _prepare_identity_population(
             node,
             entities,
             state,
             prepare_fields,
+            key_groups,
+            columns,
             source_times=source_times,
             consumption_timezone=consumption_timezone,
-        )
-        keys = state.registry.entities[node.entity.ref.path].primary_key
-        null_key = "__identity_null"
-        # The declared identity/version grain already makes this projection unique.
-        output = source.select(
-            **{slot: source[key] for slot, key in zip(columns, keys, strict=True)},
-            **{null_key: ibis.or_(*(source[key].isnull() for key in keys))},
-        )
-        return PreparedPopulation(
-            output.select(*columns),
-            key_groups,
-            (
-                *source_checks,
-                *scoped_checks(
-                    output,
-                    ((null_key, "non-null complete identity keys", node.entity.ref.path),),
-                    columns,
-                ),
-            ),
-            unique_keys=UniqueKeys(columns, (columns,)),
-            member_source=source,
         )
     if isinstance(node, PopulationSet):
         return _set_domain(node, key_groups, columns, prepare_domain)

@@ -22,8 +22,10 @@ import sqlglot as sg
 import sqlglot.expressions as sge
 from ibis.backends import BaseBackend
 from ibis.common.exceptions import OperationNotDefinedError
+from ibis.common.patterns import Replace
 from typing_extensions import override
 
+from marivo.datasource._expression_fields import direct_physical_field
 from marivo.datasource.engines._ibis_typing import (
     ClickHouseCompiler,
     DuckDBCompiler,
@@ -43,6 +45,7 @@ from marivo.datasource.engines.grouping_relations import (
     GroupingSetsAggregate,
     compile_grouping_sets,
 )
+from marivo.datasource.engines.trino_query import preserve_semi_join_scope
 from marivo.datasource.errors import DatasourceSourceCapabilityError, repair
 
 _OPERATIONS = {
@@ -168,6 +171,8 @@ class _MySQLCompiler(MySQLCompiler):
 
 
 class _TrinoCompiler(_GroupingSetsCompiler, TrinoCompiler):
+    rewrites = (*TrinoCompiler.rewrites, Replace(ops.JoinChain, preserve_semi_join_scope))
+
     @override
     def visit_IntervalFromInteger(
         self, op: ops.IntervalFromInteger, *, arg: sge.Expr, unit: object
@@ -216,7 +221,44 @@ def _native_name(backend: str, reducer: str) -> str:
     return name
 
 
+def _known_nonnull_integer(node: ops.Value, inputs: tuple[ops.Reference, ...]) -> bool:
+    if isinstance(node, ops.Literal):
+        return node.value is not None
+    if isinstance(node, ops.Field) and isinstance(node.rel, ops.Reference) and node.rel in inputs:
+        node = ops.Field(node.rel.parent, node.name)
+    field = direct_physical_field(node, through_joins=False)
+    return not node.dtype.nullable and field is not None and not field.dtype.nullable
+
+
+def _nonnull_integer_equality(op: ops.IdenticalTo, inputs: tuple[ops.Reference, ...] = ()) -> bool:
+    return (
+        op.left.dtype.is_signed_integer()
+        and op.left.dtype.copy(nullable=True) == op.right.dtype.copy(nullable=True)
+        and _known_nonnull_integer(op.left, inputs)
+        and _known_nonnull_integer(op.right, inputs)
+    )
+
+
+def _first_join_integer_equality(_: ops.JoinChain, **_context: object) -> ops.JoinChain:
+    """Use direct equality in the first ON clause, before either input can be null-extended."""
+    if not _.rest:
+        return _
+    first_link, *rest = _.rest
+    inputs = (_.first, first_link.table)
+    predicates = tuple(
+        ops.Equals(value.left, value.right)
+        if isinstance(value, ops.IdenticalTo) and _nonnull_integer_equality(value, inputs)
+        else value
+        for value in first_link.predicates
+    )
+    if predicates == first_link.predicates:
+        return _
+    return _.copy(rest=(first_link.copy(predicates=predicates), *rest))
+
+
 class _ClickHouseCompiler(_GroupingSetsCompiler, ClickHouseCompiler):
+    rewrites = (*ClickHouseCompiler.rewrites, Replace(ops.JoinChain, _first_join_integer_equality))
+
     @override
     def visit_JoinChain(
         self,
@@ -272,9 +314,13 @@ class _ClickHouseCompiler(_GroupingSetsCompiler, ClickHouseCompiler):
             expressions=[sge.Mul(this=quantity, expression=sge.Paren(this=right))],
         )
 
+    @override
     def visit_IdenticalTo(
         self, op: ops.IdenticalTo, *, left: sge.Expr, right: sge.Expr
     ) -> sge.Expr:
+        if _nonnull_integer_equality(op):
+            return sge.EQ(this=left, expression=right)
+
         def boxed(value: sge.Expr) -> sge.Expr:
             default = sge.Anonymous(
                 this="defaultValueOfArgumentType",

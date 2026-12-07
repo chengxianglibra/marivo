@@ -292,6 +292,21 @@ approximation, and MySQL/Trino reject exact quantiles. These private compiler
 adapters do not mutate upstream global compilers, rewrite compiled SQL text, or
 add submission authority. Filtering, joins, grouping and scalar expressions
 continue through Ibis; issued and executed SQL use the same instance compiler.
+On ClickHouse, identical-to on same-width signed integer operands can compile
+to ordinary equality when direct physical fields or literals prove both sides
+non-null. The first join's ON clause can use this proof on its direct inputs
+before null extension. Expressions over joined fields use the qualified null-safe
+comparison.
+Trino can bind typed Date, Boolean, signed integer and Decimal key columns in
+position-aligned arrays when a key relation would otherwise use per-row UNION.
+Qualified key predicates retain priority for direct parameter projections when
+their fields can be rebound in the result. Key joins retain their parameter
+relation for filtered keys, dependent join predicates or later right-preserving
+joins. Semi-joins also retain it when their projection omits a needed key.
+For a typed exact semi-join before a right-preserving join, the Trino compiler
+can use an inner join against distinct keys to keep membership at its original
+position.
+
 Within one source session, identical unparameterized DuckDB expressions can reuse
 their compiled syntax tree. The memo belongs to the exact compiler instance,
 distinguishes limits and compilation options, and is cleared on session close.

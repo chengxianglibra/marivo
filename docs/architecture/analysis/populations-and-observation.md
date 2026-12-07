@@ -76,8 +76,10 @@ uniqueness can multiply contributions; analysis does not repair it by choosing a
 arbitrary row. Use explicit source_check for source data-quality expectations.
 Actual identity outputs must still be non-null complete keys. Their logical
 uniqueness may follow from declarations or controlled operators; it does not
-promise repeated duplicate detection. Literal Session.values ingress and
-unknown relations still validate their requested complete keys. Required type,
+promise repeated duplicate detection. An unjoined table identity projection can
+discharge its NULL check from physical metadata that proves every key part
+non-null. Literal Session.values ingress and unknown relations still validate
+their requested complete keys. Required type,
 captured NULL/domain, operation-specific coverage and stored-output integrity
 checks remain. Their numeric requirements follow the owning
 [arithmetic and method contracts](operators-and-frames.md#null-empty-and-arithmetic-policies),

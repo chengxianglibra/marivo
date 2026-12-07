@@ -5,6 +5,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import replace
 from datetime import datetime, timezone
+from types import MappingProxyType
+from typing import TypeAlias
 
 import ibis
 import ibis.expr.datatypes as dt
@@ -45,6 +47,12 @@ from marivo.datasource.runtime_spi import (
     timestamp,
 )
 from marivo.semantic.spi import CompiledSemanticState
+
+_WindowStarts: TypeAlias = Mapping[tuple[ObservationWindow, datetime], datetime]
+_CalendarResult: TypeAlias = tuple[CalendarCoordinate, _WindowStarts, Mapping[datetime, datetime]]
+NativeCalendarMemo: TypeAlias = dict[
+    tuple[SourceSession, CalendarCoordinate, tuple[ObservationWindow, ...]], _CalendarResult
+]
 
 
 def _point(value: object) -> datetime:
@@ -167,13 +175,12 @@ def _native_calendar_windows(
 def _source_output_calendar(
     coordinate: CalendarCoordinate,
     source: SourceSession,
-    windows: tuple[ObservationWindow, ...] = (),
-) -> tuple[
-    CalendarCoordinate, dict[tuple[ObservationWindow, datetime], datetime], dict[datetime, datetime]
-]:
+    windows: tuple[ObservationWindow, ...],
+    memo: NativeCalendarMemo,
+) -> _CalendarResult:
     """Generate S with a scalar range; this neither uploads nor scans facts."""
     if not coordinate.cells:
-        return coordinate, {}, {}
+        return coordinate, MappingProxyType({}), MappingProxyType({})
     grain = coordinate.grain_spec
     selected_positions: dict[int, tuple[datetime, ...]]
     position_count = 1
@@ -290,7 +297,7 @@ def _source_output_calendar(
     order = sorted(range(len(cells)), key=lambda index: cells[index][0])
     origin = coordinate.origin
     if origin is not None:
-        native_origin, _, origin_mapping = output_calendar(origin.coordinate, source)
+        native_origin, _, origin_mapping = output_calendar(origin.coordinate, source, memo=memo)
         entries = tuple(
             TimeShiftMatch(
                 origin_mapping[_point(datetime.fromisoformat(entry.origin_identity))].isoformat(),
@@ -327,8 +334,8 @@ def _source_output_calendar(
             if origin is not None
             else coordinate.ranges,
         ),
-        native_starts,
-        key_mapping,
+        MappingProxyType(native_starts),
+        MappingProxyType(key_mapping),
     )
 
 
@@ -336,11 +343,15 @@ def output_calendar(
     coordinate: CalendarCoordinate,
     source: SourceSession,
     windows: tuple[ObservationWindow, ...] = (),
-) -> tuple[
-    CalendarCoordinate, dict[tuple[ObservationWindow, datetime], datetime], dict[datetime, datetime]
-]:
+    *,
+    memo: NativeCalendarMemo | None = None,
+) -> _CalendarResult:
+    memo = {} if memo is None else memo
     try:
-        return _source_output_calendar(coordinate, source, windows)
+        key = (source, coordinate, windows)
+        if key not in memo:
+            memo[key] = _source_output_calendar(coordinate, source, windows, memo)
+        return memo[key]
     except MarivoError:
         raise
     except Exception as error:
@@ -529,7 +540,11 @@ def _interval_windows(
 
 
 def bind_native_calendars(
-    graph: BoundGraph, state: CompiledSemanticState, sources: dict[str, SourceSession]
+    graph: BoundGraph,
+    state: CompiledSemanticState,
+    sources: dict[str, SourceSession],
+    *,
+    memo: NativeCalendarMemo | None = None,
 ) -> BoundGraph:
     """Replace intent positions before binding any actual contribution window."""
     observation = graph.signature.observation
@@ -544,9 +559,7 @@ def bind_native_calendars(
     if original.actual_only:
         return graph
     by_owner: dict[SourceSession, CalendarCoordinate] = {}
-    native_starts_by_owner: dict[
-        SourceSession, dict[tuple[ObservationWindow, datetime], datetime]
-    ] = {}
+    native_starts_by_owner: dict[SourceSession, _WindowStarts] = {}
     windows = tuple(
         dict.fromkeys(
             item.window_rule
@@ -559,7 +572,7 @@ def bind_native_calendars(
         owner = sources[name]
         if owner not in by_owner:
             by_owner[owner], native_starts_by_owner[owner], _ = output_calendar(
-                original, owner, windows
+                original, owner, windows, memo=memo
             )
     if not by_owner:
         return graph

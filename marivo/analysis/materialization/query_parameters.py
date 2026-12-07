@@ -175,10 +175,12 @@ def instantiate(
             for row in parameter_data(columns, output).to_pylist()
         )
     schema = ibis.schema({column.slot_id: ibis_type(column.dtype) for column in columns})
-    if policy.inline_key_relation is not None:
+    normalized = records
+    if policy.inline_key_relation is not None or policy.inline_union_key_relation is not None:
         normalized = tuple(
             tuple(None if pd.isna(value) else value for value in row) for row in records
         )
+    if policy.inline_key_relation is not None:
         inline = policy.inline_key_relation(schema, normalized)
         if inline is not None:
             return _replace_parameter(expression, name, inline)
@@ -187,6 +189,10 @@ def instantiate(
     )
     if not any(node.name == name for node in expression.op().find(ops.UnboundTable)):
         return expression
+    if policy.inline_union_key_relation is not None:
+        inline = policy.inline_union_key_relation(schema, normalized)
+        if inline is not None:
+            return _replace_parameter(expression, name, inline)
     rows = tuple(
         ibis.literal(True)
         .as_table()
@@ -262,13 +268,30 @@ def _tuple_predicates(
 
     current = expression.op()
     for chain in current.find(ops.JoinChain):
-        for link in chain.rest:
-            if link.how not in ("semi", "left") or not any(
-                node.name == name for node in link.table.find(ops.UnboundTable)
+        # The replacement runs over the joined output. A later join that
+        # introduces right-side rows can change membership or presence.
+        last_right_preserving = max(
+            (
+                index
+                for index, link in enumerate(chain.rest)
+                if link.how in ("right", "outer", "positional")
+            ),
+            default=-1,
+        )
+        start = last_right_preserving + 1
+        for index, link in enumerate(chain.rest[start:], start=start):
+            if link.how not in ("semi", "left") or not _parameter_projection(link.table, name):
+                continue
+            if link.how == "left" and any(
+                link.table in value.relations
+                for later in chain.rest[index + 1 :]
+                for value in later.predicates
             ):
                 continue
             pairs = _key_join_pairs(link, parameter_field)
             if pairs is None or {key for _, key in pairs} != set(schema.names):
+                continue
+            if link.how == "semi" and not _projects_membership_keys(chain, pairs):
                 continue
             predicate = _key_membership_predicate(schema, records, pairs, provider, source)
             result = _remove_key_join(chain, link, pairs, predicate, parameter_field, origin)
@@ -276,6 +299,25 @@ def _tuple_predicates(
                 current = current.replace({chain: result})
                 break
     return current.to_expr()
+
+
+def _parameter_projection(relation: ops.Relation, name: str) -> bool:
+    """Only aliases and direct projections preserve the parameter's complete rows."""
+    while isinstance(relation, (ops.Reference, ops.Project)):
+        if isinstance(relation, ops.Project) and not all(
+            isinstance(value, ops.Literal)
+            or (isinstance(value, ops.Field) and value.rel == relation.parent)
+            for value in relation.values.values()
+        ):
+            return False
+        relation = relation.parent
+    return isinstance(relation, ops.UnboundTable) and relation.name == name
+
+
+def _projects_membership_keys(chain: ops.JoinChain, pairs: list[tuple[ops.Value, str]]) -> bool:
+    """Prove the output can bind the membership predicate before expanding its tuples."""
+    projected = {value: ops.Field(chain, name) for name, value in chain.values.items()}
+    return all(left.replace(projected, filter=ops.Value).relations <= {chain} for left, _ in pairs)
 
 
 def _key_join_pairs(
@@ -378,7 +420,10 @@ def _remove_key_join(
     result: ops.Relation = remaining
     if link.how == "semi":
         projected = {value: ops.Field(remaining, key) for key, value in remaining.values.items()}
-        result = remaining.to_expr().filter(predicate.op().replace(projected).to_expr()).op()
+        rebound = predicate.op().replace(projected)
+        if not rebound.relations <= {remaining}:
+            return None
+        result = remaining.to_expr().filter(rebound.to_expr()).op()
     return result
 
 

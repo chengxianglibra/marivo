@@ -16,6 +16,7 @@ if TYPE_CHECKING:
     import ibis.expr.types as ir
     import sqlglot as sg
     import sqlglot.expressions as sge
+    from ibis.common.patterns import Pattern
     from typing_extensions import Self
 
     class RelationalOperation:
@@ -36,6 +37,7 @@ if TYPE_CHECKING:
     class _SQLCompiler:
         UNSUPPORTED_OPS: ClassVar[tuple[type[ops.Node], ...]]
         SIMPLE_OPS: ClassVar[dict[type[ops.Node], str]]
+        rewrites: ClassVar[tuple[Pattern, ...]]
         f: _Functions
         v: _Variables
         quoted: bool
@@ -67,6 +69,9 @@ if TYPE_CHECKING:
         ) -> sge.Expr | None: ...
 
     class ClickHouseCompiler(_SQLCompiler):
+        def visit_IdenticalTo(
+            self, op: ops.IdenticalTo, *, left: sge.Expr, right: sge.Expr
+        ) -> sge.Expr: ...
         def visit_JoinChain(
             self,
             op: ops.JoinChain,

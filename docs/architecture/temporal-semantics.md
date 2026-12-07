@@ -456,6 +456,11 @@ retain DateTime64 precision and range. This path supports ClickHouse 22.3.
 Other formats use `parseDateTimeOrNull`, requiring ClickHouse 23.3 or newer.
 The provider qualifies parsers remaining in final executable SQL before issuing
 a business read; raw-only ranges do not require an unused parser.
+
+An existing UTC microsecond clock can supply the UTC render or localization
+carrier directly. ClickHouse civil truncation of common grains uses a fixed
+substring of the formatted clock to retain the DateTime64 range.
+
 PostgreSQL retains the native
 `to_timestamp` acceptance rules, including noncanonical separators and partial
 fields. MySQL-family SELECT parsing is followed by native zero-day arithmetic

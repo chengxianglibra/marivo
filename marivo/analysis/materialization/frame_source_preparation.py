@@ -48,7 +48,10 @@ from marivo.analysis.materialization.interval_reports import (
     retain_domain,
 )
 from marivo.analysis.materialization.key_predicate_pushdown import push_source_key_predicate
-from marivo.analysis.materialization.native_calendar import bind_pandas_calendars
+from marivo.analysis.materialization.native_calendar import (
+    NativeCalendarMemo,
+    bind_pandas_calendars,
+)
 from marivo.analysis.materialization.optimization import optimize_lowered_source
 from marivo.analysis.materialization.prepared_sources import PreparedSources
 from marivo.analysis.materialization.query_source_dependencies import (
@@ -279,6 +282,7 @@ class _FrameSourcePreparation:
     source_sessions: dict[tuple[Path, int, int, str], dict[str, SourceSession]] = field(
         default_factory=dict
     )
+    calendar_memo: NativeCalendarMemo = field(default_factory=dict)
     json_responses: dict[tuple[Path, int], dict[str, JsonResponseCache]] = field(
         default_factory=dict
     )
@@ -426,6 +430,7 @@ class _FrameSourcePreparation:
                 json_responses=self.json_responses.setdefault(scope, {}),
                 reuse_sources=reuse_sources,
                 shared_sessions=shared,
+                calendar_memo=self.calendar_memo,
                 policy=self.policy,
             )
         )

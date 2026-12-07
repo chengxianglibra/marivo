@@ -48,6 +48,7 @@ from marivo.datasource.engines.trino_metadata import (
 from marivo.datasource.engines.trino_query import (
     _trino_namespace,
     inline_key_relation,
+    inline_union_key_relation,
     issued_read_eligible,
     read_issued_query,
     string_bytes,
@@ -720,6 +721,7 @@ PROFILE = EngineProfile(
         key_fusion="numeric",
         sample_fusion=True,
         inline_key_relation=inline_key_relation,
+        inline_union_key_relation=inline_union_key_relation,
         share_compare_source_sessions=True,
     ),
     name="trino",

@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, TypeAlias
 
 import pandas as pd
 
+from marivo._definition.value_ir import FilterValues, TopValues
 from marivo.analysis.binding.programs import FormulaProgram
 from marivo.analysis.compiler.query_program import (
     FrameCombineProgram,
@@ -253,12 +254,20 @@ def _run_frame(
         frame_schema=stage.program.output_schema,
         unique_keys=stage.unique_keys,
     )
-    validate_frozen_coordinates(
-        stage.program.output_schema,
-        output.table,
-        tuple(FrozenAttachment(a.name, a.schema, a.rows) for a in attachments),
-        unique_keys=output.unique_keys,
-    )
+    # The unary input was validated before either operator selected unchanged rows.
+    if not (
+        isinstance(stage.program, FrameProgram)
+        and isinstance(stage.program.operation, (FilterValues, TopValues))
+        and stage.filter_fusion is None
+        and stage.select_fusion is None
+        and stage.program.input_schema == stage.program.output_schema
+    ):
+        validate_frozen_coordinates(
+            stage.program.output_schema,
+            output.table,
+            tuple(FrozenAttachment(a.name, a.schema, a.rows) for a in attachments),
+            unique_keys=output.unique_keys,
+        )
     if isinstance(stage.program, AttributeInputProgram):
         return replace(
             output,

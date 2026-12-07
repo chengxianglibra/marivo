@@ -61,6 +61,70 @@ def inline_key_relation(schema: sch.Schema, records: KeyRows) -> ir.Table | None
     return zipped_key_arrays(schema, records)
 
 
+def _exact_key_type(dtype: dt.DataType) -> bool:
+    return (
+        dtype.is_signed_integer()
+        or dtype.is_string()
+        or dtype.is_date()
+        or dtype.is_boolean()
+        or isinstance(dtype, dt.Decimal)
+    )
+
+
+def inline_union_key_relation(schema: sch.Schema, records: KeyRows) -> ir.Table | None:
+    """Replace per-row UNION for exact scalar arrays."""
+    if not schema or not all(map(_exact_key_type, schema.types)):
+        return None
+    return zipped_key_arrays(schema, records)
+
+
+def _semi_join_key_names(link: ops.JoinLink) -> tuple[str, ...]:
+    keys: dict[str, None] = {}
+    for predicate in link.predicates:
+        if not (
+            isinstance(predicate, ops.IdenticalTo)
+            and isinstance(predicate.left, ops.Field)
+            and isinstance(predicate.right, ops.Field)
+        ):
+            return ()
+        left, right = predicate.left, predicate.right
+        if left.rel == link.table:
+            left, right = right, left
+        dtype = right.dtype.copy(nullable=True)
+        if (
+            right.rel != link.table
+            or left.rel == link.table
+            or left.dtype.copy(nullable=True) != dtype
+            or not _exact_key_type(dtype)
+        ):
+            return ()
+        keys[right.name] = None
+    return tuple(keys)
+
+
+def _join_distinct_semi_keys(link: ops.JoinLink) -> ops.JoinLink:
+    keys = _semi_join_key_names(link)
+    if not keys:
+        return link
+    distinct = link.table.parent.to_expr().select(*keys).distinct()
+    right = link.table.copy(parent=distinct.op())
+    fields = {ops.Field(link.table, key): ops.Field(right, key) for key in keys}
+    predicates = tuple(value.replace(fields, filter=ops.Value) for value in link.predicates)
+    return link.copy(how="inner", table=right, predicates=predicates)
+
+
+def preserve_semi_join_scope(_: ops.JoinChain, **_context: object) -> ops.JoinChain:
+    """Keep typed key membership before SQLGlot's right-preserving join boundary."""
+    last_outer = max(
+        (index for index, link in enumerate(_.rest) if link.how in ("right", "outer")), default=-1
+    )
+    links = tuple(
+        _join_distinct_semi_keys(link) if index < last_outer and link.how == "semi" else link
+        for index, link in enumerate(_.rest)
+    )
+    return _ if links == _.rest else _.copy(rest=links)
+
+
 def issued_read_eligible(table: ir.Table) -> bool:
     """Use the issued SQL when Ibis's pre-execution hooks have no side effects."""
     # Ibis's UDF registration hook uses this discriminator to skip built-in functions.

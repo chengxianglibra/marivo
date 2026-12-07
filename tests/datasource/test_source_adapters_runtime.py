@@ -52,6 +52,50 @@ pytestmark = pytest.mark.runtime
 
 
 @pytest.mark.skipif(
+    os.environ.get("MARIVO_CLICKHOUSE_ANALYSIS_TEST") != "1", reason="opt-in ClickHouse"
+)
+def test_clickhouse_uses_direct_equality_for_proven_nonnull_integer_keys(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    value = 2**53 + 1
+    data = SourceData(
+        "",
+        "",
+        "id Int64, other Nullable(Int64), match_id Int64",
+        [
+            {"id": value, "other": None, "match_id": value},
+            {"id": value + 1, "other": value, "match_id": value + 2},
+        ],
+    )
+    with source_case("clickhouse", "mergetree", tmp_path, monkeypatch, data) as case:
+        table = case.session.bind(case.source, source_identity="comparison-keys").relation
+        key = ibis.literal(value, type="int64")
+        rows = case.session.collect_bounded(
+            table.select(
+                "id", found=table.id.identical_to(key), missing=~table.other.identical_to(key)
+            ).order_by("id"),
+            purpose="test.integer_key_equality",
+            max_rows=2,
+        )
+        assert rows["id"].tolist() == [value, value + 1]
+        assert rows["found"].tolist() == [True, False]
+        assert rows["missing"].tolist() == [True, False]
+        (submission,) = case.session.submissions
+        assert submission.sql.count("defaultValueOfArgumentType") == 2
+
+        right = table.view()
+        joined = table.left_join(right, table.id.identical_to(right.match_id))
+        projected = joined.select(table.id, missing=~right.id.identical_to(key)).order_by("id")
+        outer = case.session.collect_bounded(
+            projected, purpose="test.outer_join_key_equality", max_rows=2
+        )
+        assert outer["id"].tolist() == [value, value + 1]
+        assert outer["missing"].tolist() == [False, True]
+        # The join predicate sees two present rows. The projection sees null extension.
+        assert case.session.submissions[-1].sql.count("defaultValueOfArgumentType") == 2
+
+
+@pytest.mark.skipif(
     os.environ.get("MARIVO_TRINO_NON_ICEBERG_TEST") != "1", reason="opt-in Trino memory catalog"
 )
 def test_trino_direct_returned_keys_keep_varchar_spaces_and_char_padding() -> None:

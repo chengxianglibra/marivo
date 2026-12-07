@@ -46,7 +46,10 @@ from marivo.analysis.materialization.graph_preflight import (
     bind_entity_output,
 )
 from marivo.analysis.materialization.literal_preparation import literal_schemas
-from marivo.analysis.materialization.native_calendar import bind_native_calendars
+from marivo.analysis.materialization.native_calendar import (
+    NativeCalendarMemo,
+    bind_native_calendars,
+)
 from marivo.analysis.materialization.population_domains import PreparedPopulation
 from marivo.analysis.materialization.population_layout import population_field
 from marivo.analysis.materialization.population_preparation import population_entities
@@ -537,6 +540,7 @@ def open_query_sources(
     json_responses: dict[str, JsonResponseCache] | None = None,
     reuse_sources: PreparedSources | None = None,
     shared_sessions: dict[str, SourceSession] | None = None,
+    calendar_memo: NativeCalendarMemo | None = None,
     policy: OptimizationPolicy = DEFAULT_OPTIMIZATION_POLICY,
 ) -> Iterator[PreparedSources]:
     """Open sources, sharing HTTP responses only inside the caller's evaluation."""
@@ -579,7 +583,7 @@ def open_query_sources(
                 "source-free query",
                 "Execute the local-only plan directly.",
             )
-        native_graph = bind_native_calendars(graph, state, sources)
+        native_graph = bind_native_calendars(graph, state, sources, memo=calendar_memo)
         prepared = prepare_query_sources(
             native_graph,
             state,

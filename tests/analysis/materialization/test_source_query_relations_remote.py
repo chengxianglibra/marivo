@@ -21,7 +21,9 @@ from tests.support.source_trace import capture_source
 CASES = [("trino", "iceberg"), ("clickhouse", "mergetree")]
 
 
-def _data() -> SourceData:
+def _data(
+    days: tuple[date, date] = (date(2026, 7, 1), date(2026, 7, 1)),
+) -> SourceData:
     rows: list[dict[str, object]] = [
         {
             "id": index,
@@ -30,7 +32,7 @@ def _data() -> SourceData:
             "amount": value,
             "big": 1,
             "weight": 1,
-            "day": date(2026, 7, 1),
+            "day": days[0] if side == "left" else days[1],
         }
         for index, (side, category, value) in enumerate(
             (
@@ -52,7 +54,7 @@ def _data() -> SourceData:
             + ("NULL" if row["category"] is None else f"'{row['category']}'")
             + ","
             + ("NULL" if row["amount"] is None else str(row["amount"]))
-            + ",1,1,DATE '2026-07-01')"
+            + f",1,1,DATE '{row['day']}')"
             for row in rows
         ),
         "id Int64, tenant String, category Nullable(String), amount Nullable(Int64), big Int64, weight Int64, day Date",
@@ -107,6 +109,50 @@ def test_pending_compare_shares_source_metadata_only_within_one_evaluation(
         pd.testing.assert_frame_equal(first, pending.compute().to_pandas())
         assert len(trace.owners) == 2 and trace.owners[-1] is not owner
         assert source_session_closed(trace.owners[-1])
+
+
+@pytest.mark.parametrize("backend,profile", source_params(CASES))
+def test_weekly_compare_reuses_only_equal_calendar_requests_in_one_evaluation(
+    semantic_project_factory: Callable[[dict[str, str]], SemanticProject],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    backend: str,
+    profile: str,
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    data = _data((date(2026, 7, 21), date(2026, 7, 14)))
+    with source_case(backend, profile, tmp_path, monkeypatch, data) as case:
+        _project(backend, case, monkeypatch, semantic_project_factory)
+        session = mv.session.get_or_create("shared-calendar-origin", timezone="UTC")
+        amount = catalog_value(session.catalog, "sales.facts.amount", kind="measure")
+        day = catalog_value(session.catalog, "sales.facts.day", kind="time_dimension")
+        cal = session.time_scope(start="2026-07-20", end="2026-07-27").by(mv.grain("week"))
+        metric = amount.sum(time=day)
+        peer = session.observe({"v": metric}, by=(cal.shift(mv.offset(periods=-1)),))
+        baseline = {"base": mv.baseline(peer)}
+        ordinary = session.observe({"v": metric}, by=(cal,)).compare(baseline)
+        windowed = session.observe(
+            {"v": metric.window(mv.trailing_periods(count=2))}, by=(cal,)
+        ).compare(baseline)
+        trace = capture_source(monkeypatch)
+
+        for query, expected_value, expected_reads in (
+            (ordinary, 7, 2),
+            (ordinary, 7, 2),
+            (windowed, 11, 3),
+        ):
+            rows = query.compute().to_pandas()
+            assert rows["v"].tolist() == [expected_value]
+            assert rows["base.baseline.v"].tolist() == [4]
+            assert rows["base.absolute.v"].tolist() == [expected_value - 4]
+            assert rows["current.present"].tolist() == rows["base.present"].tolist() == [True]
+            owner = trace.owners[-1]
+            assert source_session_closed(owner)
+            assert (
+                sum(item.purpose == "analysis.calendar_index" for item in owner.submissions)
+                == expected_reads
+            )
+        assert len(trace.owners) == 3
 
 
 @pytest.mark.parametrize("backend,profile", source_params(CASES))

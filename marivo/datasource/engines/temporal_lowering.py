@@ -30,6 +30,10 @@ def _format_signature(value: datetime, format: str, zone: str) -> str:
     raise NotImplementedError("native civil clock formatting")
 
 
+def _slice_signature(value: str, start: int, length: int) -> str:
+    raise NotImplementedError("native fixed clock substring")
+
+
 _mysql_convert: Callable[[ir.TimestampValue, str, str], ir.TimestampValue] = (
     ibis.udf.scalar.builtin(
         _convert_signature,
@@ -73,6 +77,13 @@ _clickhouse_format: Callable[[ir.TimestampValue, str, str], ir.StringValue] = (
         signature=((dt.Timestamp(timezone="UTC", scale=6), dt.string, dt.string), dt.string),
     )
 )
+_clickhouse_substring: Callable[[ir.StringValue, int, int], ir.StringValue] = (
+    ibis.udf.scalar.builtin(
+        _slice_signature,
+        name="substring",
+        signature=((dt.string, dt.int64, dt.int64), dt.string),
+    )
+)
 
 
 _clickhouse_native_truncate: Callable[[str, ir.TimestampValue], ir.TimestampValue] = (
@@ -112,7 +123,9 @@ def _clickhouse_truncate(unit: str, value: ir.TimestampValue) -> ir.TimestampVal
     }
     if unit not in lengths:
         return _clickhouse_native_truncate(unit, value)
-    result = _clickhouse_clock(text.substr(0, lengths[unit]) + suffixes[unit], 6, "UTC")
+    result = _clickhouse_clock(
+        _clickhouse_substring(text, 1, lengths[unit]) + suffixes[unit], 6, "UTC"
+    )
     if unit == "week":
         result = result - carrier.day_of_week.index().as_interval("D")
     elif unit == "quarter":
@@ -190,6 +203,8 @@ def _lower_time_call(value: ops.Value, engine: str) -> ops.Node:
             timestamp = _neutral_date_clock(argument)
         carrier = timestamp.cast(dt.Timestamp(timezone="UTC", scale=6))
         assert isinstance(carrier, ir.TimestampValue)
+        if zone == "UTC" and timestamp.type().copy(nullable=True) == carrier.type():
+            return carrier.op()
         text = _clickhouse_text(carrier, "UTC" if localize else zone)
         converted = _clickhouse_clock(text, 6, zone if localize else "UTC")
         result = clickhouse_zone(converted, "UTC")

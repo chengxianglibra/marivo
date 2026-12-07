@@ -125,6 +125,7 @@ class EngineQueryPolicy:
     owns_arrow_key_relations: bool = False
     semi_join_membership: bool = False
     inline_key_relation: Callable[[sch.Schema, KeyRows], ir.Table | None] | None = None
+    inline_union_key_relation: Callable[[sch.Schema, KeyRows], ir.Table | None] | None = None
     bind_key_membership: BindKeyMembership | None = None
     query_packet_limit: Callable[[BaseBackend], tuple[int, str]] | None = None
     accepts_nonfinite_inline_time_keys: bool = False

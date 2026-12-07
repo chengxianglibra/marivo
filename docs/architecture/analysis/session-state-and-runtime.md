@@ -137,8 +137,13 @@ There is one prepared schedule, without recursive compute or a second local SQL 
 Pending table inputs to `compare` share a Trino or ClickHouse SourceSession when
 they have the same evaluation, datasource binding, semantic state, credential
 scope and consumption timezone. The source owner retains physical bindings
-and metadata for these inputs. Each input owns its prepared schema, calendar
-and logical reads, and their checks complete before the comparison runs.
+and metadata for these inputs. Within one evaluation, an exact native calendar
+request is reused for the same owner, coordinate and window rules. This includes
+requests for a direct shift's origin. Each input still owns its prepared schema,
+calendar and logical reads, and its checks complete before the comparison runs.
+Local filters and Top operations over an unchanged Frame schema can reuse their
+input coordinate checks for the resulting subset of original rows. Publication
+and independent reads continue to validate their own coordinate data.
 
 Python hosts can call `mv.required_datasources(frame)` on each output before
 materialization. It returns a `frozenset[str]` of declared datasource IDs from
