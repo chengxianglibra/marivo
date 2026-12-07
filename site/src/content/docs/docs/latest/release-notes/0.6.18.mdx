@@ -1,0 +1,17 @@
+---
+slug: docs/latest/release-notes/0.6.18
+title: Marivo 0.6.18
+description: Release notes for Marivo 0.6.18.
+---
+
+Released on December 7, 2026. Marivo 0.6.18 adds a row limit for ClickHouse results in `md.raw_sql()`.
+
+## Highlights
+
+- Pass `max_rows=N` to keep up to N rows. Marivo reads one more row when available and sets `result.truncated` to `True` only if that row is complete. A result with exactly N rows is complete.
+- Empty results retain their column names and, by default, their native types. The reader preserves trailing zero bytes in `FixedString` values and returns timestamps in UTC.
+
+## Changed
+
+- The `clickhouse` and `all` extras now require `clickhouse-connect>=0.8.17`. Omit `FORMAT` when using `max_rows` so the driver can request RowBinary. Cast unsupported columns to `String`.
+- The limit applies to rows retained by the client. ClickHouse can still scan the full input. On servers older than 25.11, Marivo requests server-side buffering to catch query errors before reading rows.

@@ -1,0 +1,17 @@
+---
+slug: zh-cn/docs/latest/release-notes/0.6.18
+title: Marivo 0.6.18
+description: Marivo 0.6.18 版本说明。
+---
+
+发布于 2026 年 12 月 7 日。Marivo 0.6.18 支持在 `md.raw_sql()` 中限制 ClickHouse 查询结果的返回行数。
+
+## 亮点
+
+- 传入 `max_rows=N` 最多保留 N 行。只有在完整读到第 N+1 行时，Marivo 才会将 `result.truncated` 设为 `True`。查询恰好返回 N 行时，结果仍然完整。
+- 空结果保留列名，默认也保留原生列类型。读取器保留 `FixedString` 末尾的零字节，并以 UTC 返回时间戳。
+
+## 变更
+
+- `clickhouse` 和 `all` 可选依赖组现在要求 `clickhouse-connect>=0.8.17`。使用 `max_rows` 时请省略 `FORMAT`，让驱动选择 RowBinary 格式。遇到不支持的列类型时，请在 SQL 中将该列转换为 `String`。
+- 行数上限只约束客户端保留的结果，ClickHouse 仍可能扫描全部输入。对早于 25.11 的服务器，Marivo 会请求服务端缓冲结果，以便在读取数据前发现查询错误。
