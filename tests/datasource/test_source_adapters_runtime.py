@@ -19,6 +19,7 @@ import pytest
 from clickhouse_connect.driver.exceptions import DatabaseError
 from psycopg import sql
 
+from marivo.analysis.compiler.source_predicates import aggregate_returned_keys, same_returned_key
 from marivo.datasource.engines._mysql_backend import MySQLBackend
 from marivo.datasource.engines.base import MetadataInspectRequest, PartitionProbeRequest
 from marivo.datasource.engines.clickhouse import (
@@ -45,9 +46,90 @@ from tests.datasource.environment import mysql_analysis as mysql
 from tests.datasource.environment import postgres_analysis as pg
 from tests.datasource.environment import trino_analysis as trino
 from tests.datasource.environment.credentials import password
-from tests.datasource.source_cases import SourceData, source_case
+from tests.datasource.source_cases import SourceData, datasource, source_case
 
 pytestmark = pytest.mark.runtime
+
+
+@pytest.mark.skipif(
+    os.environ.get("MARIVO_TRINO_NON_ICEBERG_TEST") != "1", reason="opt-in Trino memory catalog"
+)
+def test_trino_direct_returned_keys_keep_varchar_spaces_and_char_padding() -> None:
+    trino.setup_non_iceberg()
+    catalog = trino.NON_ICEBERG_CATALOG
+    table_name = "batch_one_strings_" + uuid4().hex
+    identifier = f"{catalog}.analysis.{table_name}"
+    with trino.connection(admin=True, catalog=catalog) as admin:
+        cursor = admin.cursor()
+        try:
+            cursor.execute(
+                f"CREATE TABLE {identifier} (id bigint, v varchar(8), c char(8))"
+            ).fetchall()
+            cursor.execute(
+                f"INSERT INTO {identifier} VALUES (1, 'US', CHAR 'US'), "
+                "(2, 'US ', CHAR 'US '), (3, NULL, NULL), (4, 'US ', CHAR 'US')"
+            ).fetchall()
+            definition = datasource(
+                "trino",
+                {
+                    "host": "127.0.0.1",
+                    "port": 18080,
+                    "catalog": catalog,
+                    "schema": "analysis",
+                    "user": "analysis_reader",
+                },
+            )
+            with open_source_session(provider_for("trino"), definition) as owner:
+                binding = owner.bind(
+                    TableSourceIR(table_name, (catalog, "analysis")), source_identity="keys"
+                )
+                qualified = owner.qualify(
+                    binding,
+                    PhysicalRequirement(
+                        "query.source_read", 1, frozenset({"scan", "group", "join", "filter"})
+                    ),
+                )
+
+                def query(expression: ibis.expr.types.Table) -> tuple[str, pd.DataFrame]:
+                    read = owner.compile(
+                        qualified,
+                        expression,
+                        purpose="query.keys",
+                        expected_schema=expression.schema().to_pyarrow(),
+                    )
+                    return read.sql.upper(), owner.execute(read)
+
+                relation = binding.relation
+                left = relation.filter(relation["id"] == 1).view()
+                right = relation.filter(relation["id"] == 2).view()
+
+                def joined(name: str) -> ibis.expr.types.Table:
+                    equality = same_returned_key(
+                        left[name], right[name], "trino", exact_string=owner.exact_returned_string
+                    )
+                    return left.inner_join(right, equality).select(left["id"])
+
+                varchar_sql, varchar_rows = query(joined("v"))
+                char_sql, char_rows = query(joined("c"))
+                assert "TO_UTF8" not in varchar_sql and varchar_rows.empty
+                assert "TO_UTF8" in char_sql and char_rows["id"].tolist() == [1]
+                grouped = aggregate_returned_keys(
+                    relation,
+                    ("v", "c"),
+                    {"n": relation.count()},
+                    "trino",
+                    exact_string=owner.exact_returned_string,
+                )
+                sql, table = query(grouped)
+                assert sql.count("TO_UTF8") == 1
+                assert dict(zip(table["v"], table["n"], strict=True)) == {
+                    "US": 1,
+                    "US ": 2,
+                    None: 1,
+                }
+        finally:
+            cursor.execute(f"DROP TABLE IF EXISTS {identifier}").fetchall()
+            cursor.close()
 
 
 @pytest.mark.skipif(
@@ -807,15 +889,19 @@ def test_clickhouse_mergetree_table_and_view(monkeypatch: pytest.MonkeyPatch) ->
                 {
                     "host": "127.0.0.1",
                     "port": 18123,
-                    "database": "qualification",
+                    "database": "default",
                     "user": "analysis_reader",
                 },
                 {"password": "MARIVO_SOURCE_ADAPTER_CLICKHOUSE_PASSWORD"},
             )
             with open_source_session(provider_for("clickhouse"), datasource) as session:
+                source = TableSourceIR(name, database=("qualification",))
+                bound = session.bind(source, source_identity=name)
+                assert session.table_engine(bound) == "MergeTree"
+                assert session.stored_projection.proves(bound)
                 _assert_table_read(
                     session,
-                    TableSourceIR(name, database="qualification"),
+                    source,
                     identity=name,
                     expected=[
                         {"id": 1, "amount": 10.25},

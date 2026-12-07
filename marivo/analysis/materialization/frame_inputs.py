@@ -61,6 +61,23 @@ class CapturedFrameInputs:
     operations: tuple[FrameOperationName, ...]
     games: tuple[str, ...] = ()
 
+    def compared_sources(self) -> frozenset[str]:
+        """Find pending source inputs consumed by an explicit comparison."""
+        pending = [
+            child
+            for identifier, expression in self.expressions.items()
+            if isinstance(expression, FrameOperation)
+            and isinstance(expression.operation, CompareFrameValues)
+            for child in self.dependencies[identifier]
+        ]
+        visited: set[str] = set()
+        while pending:
+            identifier = pending.pop()
+            if identifier not in visited:
+                visited.add(identifier)
+                pending.extend(self.dependencies[identifier])
+        return frozenset(visited.intersection(self.source_frames))
+
 
 def _operation_name(operation: FrameOperationKind) -> FrameOperationName:
     return (

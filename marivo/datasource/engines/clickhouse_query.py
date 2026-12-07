@@ -24,7 +24,6 @@ from marivo.datasource.engines.query import (
     KeyRows,
     OriginalStringPolicy,
     QueryDialectProfile,
-    ReadStringColumns,
     floating_order_keys,
     nullable_join_value,
 )
@@ -200,17 +199,14 @@ def validate_temporal_parsers(backend: BaseBackend, sql: str) -> None:
         )
 
 
-def query_dialect_profile(
-    *, original_string_columns: ReadStringColumns, query_string_columns: ReadStringColumns
-) -> QueryDialectProfile:
+def query_dialect_profile() -> QueryDialectProfile:
     return QueryDialectProfile(
         aggregates=CLICKHOUSE_AGGREGATES,
         original_strings=OriginalStringPolicy(
-            columns=original_string_columns,
             unavailable="ClickHouse original strings require visible decoded-carrier metadata",
             unsupported="ClickHouse column {column}: encoded string carrier is unsupported; use String or Enum8/Enum16 decoded values; FixedString is excluded from Attribute; Query preserves decoded string NUL padding",
         ),
-        query_string_columns=query_string_columns,
+        requires_decoded_string_catalog=True,
         # Ibis exposes both Date and Date32 as date; Date32 covers their union.
         date_bounds=(date(1900, 1, 1), date(2299, 12, 31)),
         date_literal=date_literal,

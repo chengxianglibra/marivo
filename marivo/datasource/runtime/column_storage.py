@@ -14,7 +14,7 @@ from marivo.datasource.runtime.read_types import BoundSource, issued_by
 if TYPE_CHECKING:
     from ibis.backends import BaseBackend
 
-    from marivo.datasource.engines.base import EngineProfile
+    from marivo.datasource.engines.base import EngineProfile, SourceTableCatalog
     from marivo.datasource.ir import DatasourceIR
 
 
@@ -22,12 +22,18 @@ class StoredProjectionFacts:
     """Retain metadata admission only inside the source that issued the binding."""
 
     def __init__(
-        self, profile: EngineProfile, datasource: DatasourceIR, backend: BaseBackend, owner: object
+        self,
+        profile: EngineProfile,
+        datasource: DatasourceIR,
+        backend: BaseBackend,
+        owner: object,
+        catalog: SourceTableCatalog | None = None,
     ) -> None:
         self._profile = profile
         self._datasource = datasource
         self._backend = backend
         self._owner = owner
+        self._catalog = catalog
         self._stored: dict[str, bool] = {}
 
     def proves(self, binding: BoundSource) -> bool:
@@ -41,8 +47,12 @@ class StoredProjectionFacts:
             if len(relations) == 1:
                 try:
                     with credentials.backend_errors(self._backend):
-                        stored = proves_stored_projection(
-                            self._backend, self._profile, self._datasource, relations[0]
+                        stored = (
+                            self._catalog.stored_projection(relations[0])
+                            if self._catalog is not None
+                            else proves_stored_projection(
+                                self._backend, self._profile, self._datasource, relations[0]
+                            )
                         )
                 except Exception:
                     # Metadata denial leaves the original separate reads qualified.

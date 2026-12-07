@@ -1252,12 +1252,12 @@ def test_inspect_table_clickhouse_adapter_uses_system_tables(
                 [("One row per order", "toYYYYMM(created_at)", "MergeTree", "")],
             ),
             "system.columns": _FakeCursor(
-                ["name", "type", "is_nullable", "comment", "position"],
+                ["name", "type", "comment", "position"],
                 [
-                    ("order_id", "Int64", 0, "Unique order id", 1),
-                    ("amount", "Nullable(Float64)", 1, "Gross amount", 2),
-                    ("region", "String", 0, "", 3),
-                    ("created_at", "DateTime", 0, "", 4),
+                    ("order_id", "Int64", "Unique order id", 1),
+                    ("amount", "Nullable(Float64)", "Gross amount", 2),
+                    ("region", "LowCardinality(Nullable(String))", "", 3),
+                    ("created_at", "DateTime", "", 4),
                 ],
             ),
         },
@@ -1281,9 +1281,11 @@ def test_inspect_table_clickhouse_adapter_uses_system_tables(
     assert by_name["order_id"].comment == "Unique order id"
     assert by_name["amount"].nullable is True
     assert by_name["amount"].comment == "Gross amount"
+    assert by_name["region"].nullable is True
     assert by_name["region"].comment is None
     assert any("system.tables" in query for query in backend.queries)
-    assert any("system.columns" in query for query in backend.queries)
+    (columns_sql,) = (query for query in backend.queries if "system.columns" in query)
+    assert "is_nullable" not in columns_sql
     assert len(metadata.partitions) == 1
     assert metadata.partitions[0].name == "created_at"
     assert metadata.partitions[0].transform == "toYYYYMM"

@@ -2,17 +2,22 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
-from typing import Protocol
+from collections.abc import Callable
+from contextlib import closing
+from typing import Protocol, cast
 
 import ibis
 import ibis.expr.datatypes as dt
+import ibis.expr.operations as ops
 import ibis.expr.schema as sch
 import ibis.expr.types as ir
+import pandas as pd
+import pyarrow as pa
 from ibis.backends import BaseBackend
+from ibis.expr.operations.udf import InputType
 
+from marivo.datasource.arrow_types import native_pandas_type
 from marivo.datasource.engines.query import KeyRows, zipped_key_arrays
-from marivo.datasource.ir import DatasourceIR, TableSourceIR
 
 
 def _trino_namespace(
@@ -56,30 +61,36 @@ def inline_key_relation(schema: sch.Schema, records: KeyRows) -> ir.Table | None
     return zipped_key_arrays(schema, records)
 
 
-class ReadColumns(Protocol):
-    def __call__(
-        self, backend: BaseBackend, statement_id: str, *, values: Mapping[str, object]
-    ) -> tuple[dict[str, object], ...]: ...
+def issued_read_eligible(table: ir.Table) -> bool:
+    """Use the issued SQL when Ibis's pre-execution hooks have no side effects."""
+    # Ibis's UDF registration hook uses this discriminator to skip built-in functions.
+    return not table.op().find(ops.InMemoryTable) and all(
+        node.__input_type__ == InputType.BUILTIN for node in table.op().find(ops.ScalarUDF)
+    )
 
 
-def varchar_columns(
+class _TrinoCursor(Protocol):
+    def fetchmany(self, size: int) -> list[list[object]]: ...
+
+    def close(self) -> None: ...
+
+
+def read_issued_query(
     backend: BaseBackend,
-    datasource: DatasourceIR,
-    source: TableSourceIR,
-    read: ReadColumns,
-) -> frozenset[str]:
-    catalog, schema = _trino_namespace(
-        source.database,
-        catalog=str(datasource.fields["catalog"]),
-        default_schema=str(datasource.fields.get("schema", "")),
-    )
-    rows = read(
-        backend,
-        "trino.columns",
-        values={"catalog": catalog, "schema": schema, "table": source.table},
-    )
-    return frozenset(
-        str(row.get("column_name"))
-        for row in rows
-        if str(row.get("data_type", "")).lower().startswith("varchar")
-    )
+    sql: str,
+    table: ir.Table,
+    _expected: pa.Schema,
+    mark_submitted: Callable[[], None],
+) -> pd.DataFrame:
+    """Submit the issued query with Ibis's existing cursor-to-Arrow conversion."""
+    schema = table.schema().to_pyarrow()
+    struct = pa.struct(list(schema))
+    mark_submitted()
+    with closing(cast("_TrinoCursor", backend.raw_sql(sql))) as cursor:
+        batches = []
+        while rows := cursor.fetchmany(1_000_000):
+            records = pa.array(map(tuple, rows), type=struct)
+            batches.append(pa.RecordBatch.from_struct_array(records))
+    arrow = pa.Table.from_batches(batches, schema=schema).cast(schema)
+    result: pd.DataFrame = arrow.to_pandas(types_mapper=native_pandas_type)
+    return result

@@ -67,15 +67,6 @@ _STATEMENTS = {
         frozenset({"catalog", "schema", "table"}),
         frozenset({"catalog_tables"}),
     ),
-    "clickhouse": (
-        "SELECT 1 FROM system.tables t WHERE t.database = coalesce(nullIf({schema}, ''), currentDatabase()) "
-        "AND t.name = {table} AND (endsWith(t.engine, 'MergeTree') "
-        "OR t.engine IN ('Memory', 'Log', 'TinyLog', 'StripeLog')) "
-        "AND (t.database, t.name) NOT IN "
-        "(SELECT database, table FROM system.columns WHERE default_kind != '') LIMIT 1",
-        frozenset({"schema", "table"}),
-        frozenset(),
-    ),
 }
 
 for _name, (_sql, _literal_slots, _identifier_slots) in _STATEMENTS.items():

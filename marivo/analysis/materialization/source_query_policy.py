@@ -23,48 +23,43 @@ def _qualify_clickhouse_strings(
     owner: SourceSession, stage: SourceReadStage, read: LoweredRead
 ) -> str | None:
     leaves = set(read.expression.op().find(ops.DatabaseTable))
+    string_fields = tuple(
+        field
+        for column in stage.columns
+        if column.dtype == ScalarDataType("string")
+        for field in physical_fields(read.expression[column.slot_id])
+    )
     matched: set[ops.Node] = set()
     for bound in owner.bindings():
         if bound.relation.op() not in leaves:
             continue
+        names = {field.name for field in string_fields if field.rel == bound.relation.op()}
         try:
             issue = owner.table_join_issue(bound)
-        except Exception:
-            return "ClickHouse Query fusion requires visible system.tables topology metadata"
-        if issue is not None:
-            return issue
-        decoded = owner.string_facts.query_string_columns(bound)
-        for column in stage.columns:
-            if column.dtype != ScalarDataType("string"):
-                continue
-            if any(
-                physical.rel == bound.relation.op() and physical.name not in decoded
-                for physical in physical_fields(read.expression[column.slot_id])
-            ):
+            if issue is not None:
+                return issue
+            if names and not names <= owner.string_facts.query_string_columns(bound):
                 return "ClickHouse encoded string carriers retain their typed reader boundary"
+        except Exception:
+            return "ClickHouse Query fusion requires visible topology and string metadata"
         matched.add(bound.relation.op())
     if not leaves or not leaves <= matched:
         return "ClickHouse Query fusion has an unqualified physical table"
     return None
 
 
-def qualify_query_source(
+def _query_carrier_issue(
     owner: SourceSession,
     stage: SourceReadStage,
-    read: LoweredRead,
     identity_slots: frozenset[str],
     attribute_slots: frozenset[str] = frozenset(),
     *,
     exact_fields: bool = False,
 ) -> str | None:
-    """Qualify finite source values independently of key identity and string carriers."""
+    """Reject unsupported output shapes without acquiring provider metadata."""
     policy = owner.provider.query_policy
     if not policy.needs_remote_carrier_qualification:
         return "this remote provider has no qualified Query relation route"
-    if owner.provider.dialect.query_string_columns is not None:
-        issue = _qualify_clickhouse_strings(owner, stage, read)
-        if issue is not None:
-            return issue
     if read_reduction(stage) is None:
         if any(
             column.dtype != ScalarDataType("string")
@@ -111,7 +106,31 @@ def qualify_query_source(
         if column.slot_id in stage.keys
     ):
         return "remote aggregate producer numeric coordinates retain their pandas key boundary"
-    if policy.key_fusion == "collated" and stage.keys:
+    return None
+
+
+def qualify_query_source(
+    owner: SourceSession,
+    stage: SourceReadStage,
+    read: LoweredRead,
+    identity_slots: frozenset[str],
+    attribute_slots: frozenset[str] = frozenset(),
+    *,
+    exact_fields: bool = False,
+) -> str | None:
+    """Qualify the retained source carriers after their local shape is admitted."""
+    issue = _query_carrier_issue(
+        owner, stage, identity_slots, attribute_slots, exact_fields=exact_fields
+    )
+    if issue is not None:
+        return issue
+    if owner.provider.dialect.requires_decoded_string_catalog:
+        return _qualify_clickhouse_strings(owner, stage, read)
+    if (
+        owner.provider.query_policy.key_fusion == "collated"
+        and stage.keys
+        and read_reduction(stage) is not None
+    ):
         return _aggregate_key_collation(owner, stage, read)
     return None
 

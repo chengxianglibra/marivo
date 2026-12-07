@@ -15,9 +15,9 @@ from marivo.analysis.methods.carriers.stages import StageOutput
 from marivo.analysis.model.data_types import DataColumn, DecimalDataType
 from marivo.analysis.model.errors import CoreRuleError
 from marivo.analysis.model.execution_errors import MaterializationError
+from marivo.datasource.arrow_types import require_decimal_transport
 from marivo.datasource.errors import DatasourceSourceCapabilityError
 from marivo.datasource.ir import TableSourceIR
-from marivo.datasource.runtime.adapters import _require_decimal_transport
 from marivo.semantic.reader import SemanticProject
 from tests.analysis.numeric.test_remote_numeric_query import _datasource_model
 from tests.datasource.source_cases import SourceData, source_case, source_params
@@ -195,7 +195,7 @@ def test_decimal_transport_rejects_float_and_accepts_exact_unsigned() -> None:
     assert result.table["value"].iloc[0] == Decimal(2**64 - 1)
     assert result.table["value"].isna().sum() == 1
     with pytest.raises(DatasourceSourceCapabilityError) as caught:
-        _require_decimal_transport(
+        require_decimal_transport(
             pd.DataFrame({"value": [float(2**64 - 1)]}),
             pa.schema([pa.field("value", pa.decimal128(20, 0))]),
         )

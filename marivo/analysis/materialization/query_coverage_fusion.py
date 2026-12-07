@@ -481,7 +481,9 @@ def _fold_output_coverage(prepared: PreparedSources, lowered: LoweredQuery) -> L
             )
             if sharing and same_root and candidate.keys and len(tables) > 1:
                 # Distinct physical domains can still owe the same coordinate.
-                missing = distinct_returned_keys(missing, owner.provider.name)
+                missing = distinct_returned_keys(
+                    missing, owner.provider.name, exact_string=owner.exact_returned_string
+                )
             lowered = _with_coverage_witnesses(
                 lowered,
                 candidate,

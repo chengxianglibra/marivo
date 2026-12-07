@@ -132,7 +132,7 @@ def qualify_query_sources(prepared: PreparedSources, lowered: LoweredQuery) -> N
 
 def _qualify_join_topology(source: SourceSession, qualified: tuple[QualifiedSource, ...]) -> None:
     """Qualify physical ClickHouse join topology without reading business rows."""
-    if source.provider.table_join_issue is None or not any(
+    if not source.checks_table_topology or not any(
         "join" in item.requirement.operations for item in qualified
     ):
         return

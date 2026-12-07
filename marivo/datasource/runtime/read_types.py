@@ -10,6 +10,7 @@ from typing import Literal
 import ibis.expr.types as ir
 import pyarrow as pa
 
+from marivo.datasource.errors import DatasourceSourceCapabilityError, repair
 from marivo.datasource.ir import CsvSourceIR, JsonSourceIR, ParquetSourceIR, TableSourceIR
 
 DURATION_UNIT_METADATA_KEY = b"marivo:duration_unit"
@@ -18,6 +19,20 @@ TIMESTAMP_UNIT_METADATA_KEY = b"marivo:timestamp_unit"
 SourceIR = TableSourceIR | CsvSourceIR | ParquetSourceIR | JsonSourceIR
 Parameter = str | int | float | bool | bytes | Decimal | date | datetime | None
 Termination = Literal["local_closed", "remote_unknown", "remote_confirmed"]
+
+
+def invalid_source_read(expected: str, received: str) -> DatasourceSourceCapabilityError:
+    return DatasourceSourceCapabilityError(
+        message="Governed source read cannot satisfy its binding.",
+        expected=expected,
+        received=received,
+        location="datasource adapter",
+        repair=repair(
+            kind="inspect",
+            canonical_id="inspect",
+            action="Bind the declared source and use an expression qualified for this datasource.",
+        ),
+    )
 
 
 @dataclass(frozen=True, slots=True)

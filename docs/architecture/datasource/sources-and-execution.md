@@ -73,9 +73,9 @@ Governed `SourceSession` reads, including `collect_bounded`, run through the
 selected Ibis backend and return a pandas DataFrame. Value conversion follows
 Ibis/provider behavior and may be
 lossy; for example, a provider may turn an invalid date into a null value.
-DuckDB `SourceSession` reads and qualified typed PostgreSQL Analysis reads consume
-native Ibis Arrow results before pandas inference and map integer columns directly
-to pandas Arrow extension dtypes.
+DuckDB `SourceSession` reads and qualified typed PostgreSQL and Trino Analysis
+reads consume Arrow results before pandas inference. The provider mapper uses
+pandas Arrow extension dtypes for integers and floating-point values.
 Integer values that fit the native Arrow result type remain exact alongside
 nulls without a float64 intermediate. Noninteger values retain native Ibis Arrow
 type, representability and precision limits; their pandas representations need
@@ -308,26 +308,29 @@ It checks exact source
 identity, runtime JSON parameters, relation ancestry, additional physical
 inputs, and the bound relation schema before execution. DuckDB reads and qualified
 typed PostgreSQL Analysis `query.source_read` v1 reads call the native Ibis
-backend's `to_pyarrow()` and convert its result to pandas with the integer-only
-dtype mapping above. The PostgreSQL route is selected from the actual
-`PhysicalRequirement` captured in the private issued-read proof at compilation;
-diagnostic purpose strings do not select transport. MySQL uses a private PyMySQL
+backend's `to_pyarrow()` and convert its result to pandas with the native numeric
+dtype mapping above. Trino `query.source_read` v1 reads that need no extra Ibis
+preparation submit the SQL already issued by that SourceSession. Trino retains
+the native cursor, Arrow batch conversion and pandas mapping used by Ibis.
+Other Trino reads use the Ibis Arrow route. Both providers select the transport
+using the actual `PhysicalRequirement` from the issued-read proof. MySQL uses a private PyMySQL
 adapter with the Ibis MySQL compiler. Its issued reads consume the original
 cursor values before pandas inference, apply MySQL temporal conversion, and
 reconstruct integer, Decimal, floating and boolean columns from those values.
 This preserves nullable integers and Decimal values without a float64
 intermediate, and distinguishes SQL NULL from floating NaN. There is one owned
 connection and one business SQL submission; no driver fallback or upload of
-in-memory tables is provided. Ordinary PostgreSQL
-authoring/basic/`collect_bounded` reads and other providers retain their existing
-native execution paths. Ibis and each provider own native value conversion;
-there is no additional per-value Arrow round-trip audit. Column
+in-memory tables is provided. Ordinary PostgreSQL authoring, basic and
+`collect_bounded` reads use native Ibis pandas conversion. Ibis and each provider
+own native value conversion. Column
 order, source binding, requested row/time bounds, and downstream key, nullable-value,
 time, and persisted-schema checks remain governed. A completed DataFrame read
 does not prove server-side query termination after an interruption or timeout.
 A Frame evaluation reuses one backend per datasource within each project and
-credential scope. Graph inputs retain their own bindings and share the live
-backend. Preview, sampling, connectivity probes and terminal SQL own their
+credential scope. Qualified pending inputs to a Trino or ClickHouse comparison
+can share their SourceSession's physical bindings and catalog facts. Each input
+prepares and completes its own logical reads and checks. Preview, sampling,
+connectivity probes and terminal SQL own their
 connection scopes. The backend lease closes after its final consumer. Ibis
 and native drivers manage the transactions required by their operations. Close confirms release only after Ibis disconnect succeeds. A failed
 close, or a backend without disconnect, leaves the lease unreleased so a later
@@ -336,8 +339,17 @@ Borrowed source sessions leave disconnection to the connection owner. Cleanup
 continues across resource failures and records disconnection only after
 confirmed release; it does not actively cancel remote queries.
 
-Trino table binding fetches column ordinals with types and nullability and restores
-column order locally before constructing the Ibis schema.
+Trino table binding fetches column ordinals with raw types and nullability. The
+SourceSession uses one catalog response for schema construction and physical
+`VARCHAR` facts. It resolves an omitted schema on demand and caches it only for
+the active source binding scope. Qualified direct `VARCHAR` keys can use native
+equality and grouping for returned-key semantics. `CHAR` and unproven expressions
+use the existing byte-key representation. ClickHouse shares scoped `system.tables`
+and `system.columns` facts among topology, string decoding and stored-projection
+admission. The database name and its single-element tuple form identify the
+same ClickHouse database. A stored projection requires a supported engine and
+visible ordinary columns with empty `default_kind`. Missing column metadata
+disables optional string fusion. Required topology checks still apply.
 
 `SourceSession.execute` resubmits the same issued read at most twice when its
 engine profile classifies the raw native failure as transient, waiting a jittered

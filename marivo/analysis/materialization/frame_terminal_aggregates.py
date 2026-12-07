@@ -103,7 +103,9 @@ def lower_reduce(
             ibis_type(column.dtype),
             empty_zero=not keys and isinstance(statistic, Statistic) and statistic.method == "sum",
         )
-    return aggregate_returned_keys(expression, keys, metrics, owner.provider.name)
+    return aggregate_returned_keys(
+        expression, keys, metrics, owner.provider.name, exact_string=owner.exact_returned_string
+    )
 
 
 def _window_value(

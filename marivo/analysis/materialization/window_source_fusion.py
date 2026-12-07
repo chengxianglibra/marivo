@@ -257,7 +257,6 @@ def _window_source(
         or prepared.entities.get(root) is not bound.relation
         or not owner.uses_native_provider()
         or not owner.provider.dialect.supports_sql_window_frames
-        or not owner.stored_projection.proves(bound)
         or contribution.memberships
         or contribution.sample_axes
         or contribution.intrinsic_conditions
@@ -292,7 +291,7 @@ def _window_source(
     if len(group_names) != len(groups):
         return None
     spec = _reduction_spec(first, template, table, original, entity.primary_key, group_names)
-    if spec is None:
+    if spec is None or not owner.stored_projection.proves(bound):
         return None
     payload = () if spec.field is None else (spec.field,)
     operands = (*payload, *((spec.weight,) if spec.weight is not None else ()))

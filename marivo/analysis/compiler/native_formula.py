@@ -12,6 +12,7 @@ import ibis.expr.types as ir
 from marivo._definition.relations import AttributeKeys, PopulationProgram
 from marivo.analysis.binding.programs import FormulaProgram
 from marivo.analysis.compiler.source_predicates import (
+    ExactReturnedString,
     distinct_returned_keys,
     same_returned_key,
 )
@@ -46,6 +47,7 @@ def align_native_inputs(
     *,
     provider: str,
     alignment: Literal["outer", "domain"] = "outer",
+    exact_string: ExactReturnedString | None = None,
 ) -> ir.Table:
     """Align completed root results; never combine their raw contribution rows."""
     tables = tuple(
@@ -68,12 +70,18 @@ def align_native_inputs(
     if alignment == "domain" and keys and remaining:
         first, *others = (table.select(*keys) for table in tables)
         domain = first.union(*others, distinct=False)
-        combined, remaining = distinct_returned_keys(domain, provider), tables
+        combined, remaining = (
+            distinct_returned_keys(domain, provider, exact_string=exact_string),
+            tables,
+        )
     for table in remaining:
         combined, table = combined.view(), table.view()
         joined = combined.join(
             table,
-            [same_returned_key(combined[key], table[key], provider) for key in keys]
+            [
+                same_returned_key(combined[key], table[key], provider, exact_string=exact_string)
+                for key in keys
+            ]
             if keys
             else ibis.literal(True),
             how=("outer" if alignment == "outer" else "left") if keys else "inner",
@@ -104,6 +112,7 @@ def lower_native_formula(
     *,
     provider: str,
     alignment: Literal["outer", "domain"] = "outer",
+    exact_string: ExactReturnedString | None = None,
 ) -> tuple[ir.Table, tuple[tuple[str, NumericCheck], ...]] | str:
     """Compose qualified completed reductions with the owning numeric lowerer.
 
@@ -155,6 +164,7 @@ def lower_native_formula(
         tuple(binding.column.slot_id for binding in program.values if binding.zero_when_absent),
         provider=provider,
         alignment=alignment,
+        exact_string=exact_string,
     )
     if parent is not None:
         combined, parent = combined.view(), parent.view()

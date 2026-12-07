@@ -747,7 +747,12 @@ def _fuse_inline_query_keys(prepared: PreparedSources, lowered: LoweredQuery) ->
                 continue
 
             expression = inline_key_relation(
-                current.expression, parameter, native.expression, producer.keys, owner.provider.name
+                current.expression,
+                parameter,
+                native.expression,
+                producer.keys,
+                owner.provider.name,
+                exact_string=owner.exact_returned_string,
             )
             lowered = _install_key_relation(
                 prepared,

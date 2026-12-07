@@ -3,6 +3,7 @@
 from unittest.mock import Mock
 
 import ibis
+import ibis.expr.operations as ops
 import pytest
 import sqlglot as sg
 import sqlglot.expressions as sge
@@ -34,9 +35,8 @@ def test_clickhouse_join_topology(
 ) -> None:
     rows = Mock(return_value=({"engine": engine},))
     monkeypatch.setattr(ch, "_clickhouse_rows", rows)
-    issue = ch.table_join_issue(
-        Mock(spec=BaseBackend), datasource("clickhouse", {}), TableSourceIR("events", "db")
-    )
+    catalog = ch._source_table_catalog(Mock(spec=BaseBackend), datasource("clickhouse", {}))
+    issue = catalog.join_issue(TableSourceIR("events", "db"))
     if expected is None:
         assert issue is None
     else:
@@ -63,13 +63,10 @@ def test_enum_equality_admission_does_not_qualify_native_string_order(
             )
         ),
     )
-    backend, ds, source = (
-        Mock(spec=BaseBackend),
-        datasource("clickhouse", {}),
-        TableSourceIR("events", "db"),
-    )
-    assert ch.decoded_string_columns(backend, ds, source) == {"plain", "low"}
-    assert ch.decoded_string_columns(backend, ds, source, enums=True) == {
+    catalog = ch._source_table_catalog(Mock(spec=BaseBackend), datasource("clickhouse", {}))
+    source = TableSourceIR("events", "db")
+    assert catalog.decoded_strings(source) == {"plain", "low"}
+    assert catalog.decoded_strings(source, enums=True) == {
         "plain",
         "low",
         "enum8",
@@ -121,7 +118,51 @@ def test_invisible_table_metadata_does_not_qualify(monkeypatch: pytest.MonkeyPat
     monkeypatch.setattr(
         ch, "_clickhouse_rows", Mock(side_effect=PermissionError("system.tables denied"))
     )
+    catalog = ch._source_table_catalog(Mock(spec=BaseBackend), datasource("clickhouse", {}))
     with pytest.raises(PermissionError):
-        ch.table_join_issue(
-            Mock(spec=BaseBackend), datasource("clickhouse", {}), TableSourceIR("events", "db")
+        catalog.join_issue(TableSourceIR("events", "db"))
+
+
+def test_catalog_joins_reuse_stored_columns_and_keep_databases_separate(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    backend = Backend()
+    rows = Mock(
+        side_effect=(
+            ({"engine": "MergeTree", "name": "region", "type": "String", "default_kind": ""},),
+            (
+                {
+                    "engine": "MergeTree",
+                    "name": "region",
+                    "type": "String",
+                    "default_kind": "MATERIALIZED",
+                },
+            ),
         )
+    )
+    monkeypatch.setattr(ch, "_clickhouse_rows", rows)
+    catalog = ch._source_table_catalog(backend, datasource("clickhouse", {}))
+
+    def relation(database: str) -> ops.DatabaseTable:
+        return ops.DatabaseTable(
+            "events", ibis.schema({"region": "string"}), backend, ops.Namespace(database=database)
+        )
+
+    source = TableSourceIR("events", database="facts", columns=(("market", "region"),))
+    assert catalog.stored_projection(relation("facts"))
+    assert catalog.join_issue(source) is None
+    assert catalog.engine(source) == "MergeTree"
+    assert catalog.decoded_strings(source) == {"region"}
+    qualified = TableSourceIR("events", database=("facts",))
+    assert catalog.engine(qualified) == "MergeTree"
+    assert catalog.decoded_strings(qualified) == {"region"}
+    assert (
+        ch.clickhouse_database(qualified, datasource("clickhouse", {"database": "other"}))
+        == "facts"
+    )
+    assert not catalog.stored_projection(relation("computed"))
+    assert rows.call_count == 2
+    assert [call.kwargs["values"] for call in rows.call_args_list] == [
+        {"database": "facts", "table": "events"},
+        {"database": "computed", "table": "events"},
+    ]

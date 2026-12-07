@@ -26,6 +26,7 @@ from marivo.analysis.compiler.query_program import (
     SourceParameter,
 )
 from marivo.analysis.compiler.source_predicates import (
+    ExactReturnedString,
     distinct_returned_keys,
     source_parameter_comparisons,
 )
@@ -387,6 +388,8 @@ def inline_key_relation(
     producer: ir.Table,
     producer_keys: tuple[str, ...],
     provider: str,
+    *,
+    exact_string: ExactReturnedString | None = None,
 ) -> ir.Table:
     keys = distinct_returned_keys(
         producer.select(
@@ -399,6 +402,7 @@ def inline_key_relation(
             )
         ),
         provider,
+        exact_string=exact_string,
     )
     return _replace_parameter(
         source_parameter_comparisons(consumer, parameter.placeholder, provider),

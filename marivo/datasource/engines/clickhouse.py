@@ -5,7 +5,6 @@ from __future__ import annotations
 import re
 from collections.abc import Collection, Iterator, Mapping
 from contextlib import contextmanager
-from functools import partial
 from typing import Literal
 
 import ibis
@@ -31,6 +30,7 @@ from marivo.datasource.engines.base import (
     require_field,
     structured_exception_chain,
 )
+from marivo.datasource.engines.clickhouse_catalog import ClickHouseTableCatalog
 from marivo.datasource.engines.clickhouse_partitions import clickhouse_partitions
 from marivo.datasource.engines.clickhouse_query import (
     inline_key_relation,
@@ -57,7 +57,6 @@ from marivo.datasource.metadata_types import (
     MetadataWarning,
     TableMetadata,
     TablePhysicalProfile,
-    _bool_from_nullable,
     _database_label,
     _empty_to_none,
     _int_or_none,
@@ -133,10 +132,8 @@ _CH_DISTRIBUTED_ENGINE_RE = re.compile(r"^Distributed\('([^']+)',\s*'([^']+)',\s
 
 
 def clickhouse_database(source: TableSourceIR, datasource_ir: DatasourceIR) -> str:
-    if source.database is not None and not isinstance(source.database, tuple):
-        return str(source.database)
     database = datasource_ir.fields.get("database")
-    return str(database) if database is not None else "default"
+    return _database_label(source.database) or str(database or "default")
 
 
 def table_name_parts(request: TableRefRequest) -> tuple[str, ...]:
@@ -268,20 +265,8 @@ register_provider_statements(
             literal_slots=frozenset({"table", "database"}),
             allowed_purposes=frozenset({"datasource.metadata.clickhouse"}),
         ),
-        "columns.full": ProviderStatement(
-            statement_id="clickhouse.columns.full",
-            template=(
-                "SELECT name, type, is_nullable, comment, position "
-                "FROM system.columns "
-                "WHERE table = {table} "
-                "AND database = {database} "
-                "ORDER BY position"
-            ),
-            literal_slots=frozenset({"table", "database"}),
-            allowed_purposes=frozenset({"datasource.metadata.clickhouse"}),
-        ),
-        "columns.fallback": ProviderStatement(
-            statement_id="clickhouse.columns.fallback",
+        "columns.inspect": ProviderStatement(
+            statement_id="clickhouse.columns.inspect",
             template=(
                 "SELECT name, type, comment, position "
                 "FROM system.columns "
@@ -331,57 +316,10 @@ def _clickhouse_rows(
     )
 
 
-def table_engine(
-    backend: BaseBackend, datasource: DatasourceIR, source: TableSourceIR
-) -> str | None:
-    """Read a named source's engine through the registered metadata statement."""
-    rows = _clickhouse_rows(
-        backend,
-        "clickhouse.tables.full",
-        values={"table": source.table, "database": clickhouse_database(source, datasource)},
-    )
-    return str(rows[0]["engine"]) if len(rows) == 1 and rows[0].get("engine") else None
-
-
-def decoded_string_columns(
-    backend: BaseBackend, datasource: DatasourceIR, source: TableSourceIR, *, enums: bool = False
-) -> frozenset[str]:
-    """Find decoded carriers; Enum equality is safe, but its native order is numeric."""
-    rows = _clickhouse_rows(
-        backend,
-        "clickhouse.columns.fallback",
-        values={"table": source.table, "database": clickhouse_database(source, datasource)},
-    )
-    return frozenset(
-        str(row["name"])
-        for row in rows
-        if str(row.get("type")) in ("String", "Nullable(String)", "LowCardinality(String)")
-        or (enums and re.fullmatch(r"(?:Nullable\()?Enum(?:8|16)\(.*\)\)?", str(row.get("type"))))
-    )
-
-
-def table_join_issue(
-    backend: BaseBackend, datasource: DatasourceIR, source: TableSourceIR
-) -> str | None:
-    """Qualify a declared table's topology without substituting its remote target."""
-    rows = _clickhouse_rows(
-        backend,
-        "clickhouse.tables.full",
-        values={"table": source.table, "database": clickhouse_database(source, datasource)},
-    )
-    if len(rows) != 1 or not rows[0].get("engine"):
-        return f"{source.table}: physical table metadata is unavailable"
-    engine = str(rows[0]["engine"])
-    if engine.endswith("MergeTree") or engine == "Distributed":
-        return None
-    return f"{source.table}: engine={engine} does not establish its physical join topology"
-
-
-def _nullable_from_clickhouse(is_nullable_value: object, type_str: str) -> bool | None:
-    result = _bool_from_nullable(is_nullable_value)
-    if result is not None:
-        return result
-    return bool(type_str.startswith("Nullable("))
+def _source_table_catalog(
+    backend: BaseBackend, _datasource: DatasourceIR
+) -> ClickHouseTableCatalog:
+    return ClickHouseTableCatalog(backend, _clickhouse_rows)
 
 
 def _dereference_clickhouse_distributed(
@@ -652,7 +590,7 @@ def _inspect_clickhouse(
     try:
         column_rows = _clickhouse_rows(
             backend,
-            "clickhouse.columns.full",
+            "clickhouse.columns.inspect",
             values={"table": table, "database": ch_database},
         )
         for row in column_rows:
@@ -662,38 +600,20 @@ def _inspect_clickhouse(
             catalog_columns[name] = ColumnMetadata(
                 name=name,
                 type=type_str,
-                nullable=_nullable_from_clickhouse(row.get("is_nullable"), type_str),
+                nullable=type_str.startswith(("Nullable(", "LowCardinality(Nullable(")),
                 comment=_empty_to_none(row.get("comment")),
                 ordinal_position=int(str(ordinal)) if ordinal is not None else None,
             )
-    except Exception:
-        try:
-            column_rows = _clickhouse_rows(
-                backend,
-                "clickhouse.columns.fallback",
-                values={"table": table, "database": ch_database},
+    except Exception as error:
+        warnings.append(
+            MetadataWarning(
+                kind="metadata_query_failed",
+                message=(
+                    "clickhouse column metadata query failed: "
+                    f"{_backend_failure_summary(error).message}"
+                ),
             )
-            for row in column_rows:
-                name = str(row.get("name"))
-                type_str = str(row.get("type") or "")
-                ordinal = row.get("position")
-                catalog_columns[name] = ColumnMetadata(
-                    name=name,
-                    type=type_str,
-                    nullable=_nullable_from_clickhouse(None, type_str),
-                    comment=_empty_to_none(row.get("comment")),
-                    ordinal_position=int(str(ordinal)) if ordinal is not None else None,
-                )
-        except Exception as exc2:
-            warnings.append(
-                MetadataWarning(
-                    kind="metadata_query_failed",
-                    message=(
-                        "clickhouse column metadata query failed: "
-                        f"{_backend_failure_summary(exc2).message}"
-                    ),
-                )
-            )
+        )
 
     local_partition_key = (
         _dereference_clickhouse_distributed(backend, engine_full, ch_database, warnings)
@@ -879,10 +799,7 @@ def _validate_query(backend: BaseBackend, sql: str) -> None:
 
 
 PROFILE = EngineProfile(
-    dialect=query_dialect_profile(
-        original_string_columns=partial(decoded_string_columns, enums=True),
-        query_string_columns=decoded_string_columns,
-    ),
+    dialect=query_dialect_profile(),
     read_issued_query=read_issued_query,
     read_bounded_raw_sql=read_bounded_raw_sql,
     issued_query_only=True,
@@ -891,14 +808,14 @@ PROFILE = EngineProfile(
         sample_fusion=True,
         inline_key_relation=inline_key_relation,
         accepts_nonfinite_inline_time_keys=True,
+        share_compare_source_sessions=True,
     ),
     name="clickhouse",
     aliases=(),
     authoring_func="clickhouse",
     required_modules=(CLICKHOUSE_REQUIREMENT,),
     connect=connect,
-    table_engine=table_engine,
-    table_join_issue=table_join_issue,
+    source_table_catalog=_source_table_catalog,
     validate_query=_validate_query,
     identifier_quote="`",
     table_name_parts=table_name_parts,

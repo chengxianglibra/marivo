@@ -209,7 +209,15 @@ def _checked_operand(
         return "producer requires a frozen coordinate attachment or another key carrier"
     if isinstance(source_stage, SourceReadStage) and read_finish(source_stage) is not None:
         return "producer retains a governed host finish"
+    if not source_stage.unique_keys.proves(schema.key_fields):
+        return "producer has no complete key proof"
+    if not prepared.bound:
+        return "producer does not have a verified stored relation for every input"
     for owner in dict.fromkeys(prepared.sources.values()):
+        if not native_frame_key_types(
+            schema, exact_strings=owner.provider.dialect.native_frame_string_keys_match_transport
+        ):
+            continue
         native = native_query_relation(
             prepared, lowered, source_stage.stage_id, owner, terminal=True, frame_endpoint=True
         )
@@ -217,18 +225,10 @@ def _checked_operand(
             continue
         if not native.sources or native.parameters:
             return "producer would require completing or uploading an input"
-        if not prepared.bound or not all(
-            owner.stored_projection.proves(binding) for binding in prepared.bound.values()
-        ):
+        if not all(owner.stored_projection.proves(binding) for binding in prepared.bound.values()):
             return "producer does not have a verified stored relation for every input"
-        if not native_frame_key_types(
-            schema, exact_strings=owner.provider.dialect.native_frame_string_keys_match_transport
-        ):
-            return "producer keys require their complete source transport"
         if not _exact_values(native.expression, schema, owner, prepared):
             return "producer retains a physical carrier conversion boundary"
-        if not source_stage.unique_keys.proves(schema.key_fields):
-            return "producer has no complete key proof"
         checks = tuple(
             NumericCheck(
                 native.expression[column.slot_id].isnull(),
@@ -274,6 +274,7 @@ def _fix(operand: _Operand, operation: FixFrameValues, output_schema: DataSchema
             expression[column.slot_id],
             ibis.literal(item, type=ibis_type(column.dtype)),
             operand.owner.provider.name,
+            exact_string=operand.owner.exact_returned_string,
         )
         for column, item in zip(axis.columns, operation.key, strict=True)
     ]

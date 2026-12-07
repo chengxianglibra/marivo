@@ -69,10 +69,9 @@ from marivo.analysis.methods.numeric_state import (
 )
 from marivo.analysis.methods.query_population import evaluate_population
 from marivo.analysis.methods.query_value_scalars import (
-    int64_array as _int64_array,
-)
-from marivo.analysis.methods.query_value_scalars import (
-    int64_literal as _int64_literal,
+    comparison_literal,
+    comparison_operand,
+    comparison_type,
 )
 from marivo.analysis.model.data_types import (
     DataType,
@@ -81,32 +80,30 @@ from marivo.analysis.model.data_types import (
 from marivo.analysis.model.errors import reject
 from marivo.semantic.spi import numeric_failure
 
-_ORDERED_COMPARISONS = {"lt": "less", "le": "less_equal", "gt": "greater", "ge": "greater_equal"}
+_COMPARISON_KERNELS = {
+    "lt": "less",
+    "le": "less_equal",
+    "gt": "greater",
+    "ge": "greater_equal",
+    "eq": "equal",
+    "ne": "not_equal",
+}
+_BINARY_OPERATORS = {
+    "add": operator.add,
+    "sub": operator.sub,
+    "mul": operator.mul,
+    "div": operator.truediv,
+    "eq": operator.eq,
+    "ne": operator.ne,
+    "lt": operator.lt,
+    "le": operator.le,
+    "gt": operator.gt,
+    "ge": operator.ge,
+}
 
 
 def _binary(operation: str, left: object, right: object) -> object:
-    operators = {
-        "add": operator.add,
-        "sub": operator.sub,
-        "mul": operator.mul,
-        "div": operator.truediv,
-        "eq": operator.eq,
-        "ne": operator.ne,
-    }
-    if operation in operators:
-        result: object = operators[operation](left, right)
-        return result
-    a, b = pd.Series([left], dtype=object), pd.Series([right], dtype=object)
-    comparison = (
-        a.lt(b)
-        if operation == "lt"
-        else a.le(b)
-        if operation == "le"
-        else a.gt(b)
-        if operation == "gt"
-        else a.ge(b)
-    )
-    result = comparison.iloc[0]
+    result: object = _BINARY_OPERATORS[operation](left, right)
     return result
 
 
@@ -262,9 +259,9 @@ def _binary_series(
     program: ResultProgram | FrameProgram,
     evaluation: FrameEvaluation | None,
 ) -> pd.Series:
-    kernel = _ORDERED_COMPARISONS.get(expression.operation)
-    left_scalar = _int64_literal(expression.left) if kernel is not None else None
-    right_scalar = _int64_literal(expression.right) if kernel is not None else None
+    kernel = _COMPARISON_KERNELS.get(expression.operation)
+    left_scalar = comparison_literal(expression.left) if kernel is not None else None
+    right_scalar = comparison_literal(expression.right) if kernel is not None else None
     left = (
         expression_series(expression.left, frame, program, evaluation=evaluation)
         if left_scalar is None
@@ -276,10 +273,15 @@ def _binary_series(
         else None
     )
     if kernel is not None and (left is not None or right is not None):
-        arrow_left = _int64_array(expression.left, left) if left is not None else left_scalar
-        arrow_right = _int64_array(expression.right, right) if right is not None else right_scalar
-        if arrow_left is not None and arrow_right is not None:
-            comparison = pc.call_function(kernel, [arrow_left, arrow_right])
+        operand_left = left_scalar if left is None else left
+        operand_right = right_scalar if right is None else right
+        assert operand_left is not None and operand_right is not None
+        dtype = comparison_type(operand_left)
+        if dtype is not None and dtype == comparison_type(operand_right):
+            comparison = pc.call_function(
+                kernel,
+                [comparison_operand(operand_left, dtype), comparison_operand(operand_right, dtype)],
+            )
             return pd.Series(pd.arrays.ArrowExtensionArray(comparison))
     if left is None:
         left = expression_series(expression.left, frame, program, evaluation=evaluation)

@@ -123,12 +123,12 @@ def test_registered_statements_are_pinned_by_snapshot() -> None:
         ): "a563dd67e3d1db41c72de1bcbec8abdb6ce5f5d8881bc4d3c826efb8952274f7",
         (
             "clickhouse",
-            "clickhouse.columns.fallback",
-        ): "709ba652e01cc50d9b33c7b2fdb18b76d9dc98677da78aa35c26beda0a5af2d2",
+            "clickhouse.columns.catalog",
+        ): "cd9b9f79f7dde14de4ff954f2cbf49e205142ec1481b14e2f1786c66b4305635",
         (
             "clickhouse",
-            "clickhouse.columns.full",
-        ): "b4e949ba4a69aa4a1f4f2c51055a4c8b61d4b4131acc7d98cc2353fb918111e8",
+            "clickhouse.columns.inspect",
+        ): "709ba652e01cc50d9b33c7b2fdb18b76d9dc98677da78aa35c26beda0a5af2d2",
         (
             "clickhouse",
             "clickhouse.parts.profile",
@@ -139,12 +139,20 @@ def test_registered_statements_are_pinned_by_snapshot() -> None:
         ): "e74cf9b89ff3dd0a70aac498607e43f3f8420cd9989281413aca3261d5217c62",
         (
             "clickhouse",
+            "clickhouse.tables.catalog",
+        ): "b8689df6ec1014c032248dff74e9dec80aa5665044556234812f4842e015f97f",
+        (
+            "clickhouse",
             "clickhouse.tables.comment",
         ): "9877df57bc1fbe4e2f8fbfd7fee6c7ccfae0097b52f34e67c13bc1372c19505f",
         (
             "clickhouse",
             "clickhouse.tables.create_query",
         ): "b78e969a0d64619fa25f9e76b924aa0736cd947db317a9c8a3a409dce5728dd0",
+        (
+            "clickhouse",
+            "clickhouse.tables.engine",
+        ): "470715e4fdf664165718aa48c26f7ea50661fe438b7a8851c507cf256e99fd70",
         (
             "clickhouse",
             "clickhouse.tables.full",
@@ -305,10 +313,6 @@ def test_registered_statements_are_pinned_by_snapshot() -> None:
             "trino",
             "trino.views.definition",
         ): "35e034663ab1deb5121af91dd3f55eae847d78830513fd2e5756ee8549a25268",
-        (
-            "clickhouse",
-            "clickhouse.tables.stored_projection",
-        ): "957500a4da401d40a3bbd181277d83ee47ff040670c05111b63a915902ce9bb7",
         (
             "duckdb",
             "duckdb.tables.stored_projection",

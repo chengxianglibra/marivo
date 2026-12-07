@@ -11,6 +11,7 @@ import pytest
 import marivo.analysis as mv
 from marivo.analysis.materialization.query_key_values import _outer_join_value
 from marivo.analysis.model.execution_errors import MaterializationError
+from marivo.datasource.runtime.session_access import source_session_closed
 from marivo.semantic.reader import SemanticProject
 from tests.analysis.numeric.test_remote_numeric_query import _project
 from tests.datasource.source_cases import SourceData, source_case, source_params
@@ -70,6 +71,42 @@ def test_clickhouse_outer_input_declares_nullable_structure_even_for_literals() 
     ).upper()
     assert "NULLABLE(STRING)" in sql
     assert "NULLABLE(BOOL)" in sql
+
+
+@pytest.mark.parametrize("backend,profile", source_params(CASES))
+def test_pending_compare_shares_source_metadata_only_within_one_evaluation(
+    semantic_project_factory: Callable[[dict[str, str]], SemanticProject],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    backend: str,
+    profile: str,
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    with source_case(backend, profile, tmp_path, monkeypatch, _data()) as case:
+        _project(backend, case, monkeypatch, semantic_project_factory)
+        session = mv.session.get_or_create("compare-source-owner", timezone="UTC")
+        catalog = session.catalog
+        category = catalog_value(catalog, "sales.facts.category", kind="dimension")
+        tenant = catalog_value(catalog, "sales.facts.tenant", kind="dimension")
+        amount = catalog_value(catalog, "sales.facts.amount", kind="measure")
+        left = session.observe({"v": amount.sum().where(tenant == "left")}, by=(category,))
+        right = session.observe({"v": amount.sum().where(tenant == "right")}, by=(category,))
+        pending = left.compare({"base": mv.baseline(right, on=((left.axes[0], right.axes[0]),))})
+        trace = capture_source(monkeypatch)
+
+        first = pending.compute().to_pandas()
+        assert len(trace.owners) == 1
+        (owner,) = trace.owners
+        assert source_session_closed(owner)
+        assert len(trace.native_sql) == 2
+        assert set(zip(first["current.present"], first["base.present"], strict=True)) == {
+            (True, True),
+            (True, False),
+            (False, True),
+        }
+        pd.testing.assert_frame_equal(first, pending.compute().to_pandas())
+        assert len(trace.owners) == 2 and trace.owners[-1] is not owner
+        assert source_session_closed(trace.owners[-1])
 
 
 @pytest.mark.parametrize("backend,profile", source_params(CASES))

@@ -178,7 +178,12 @@ def _build_shared_grids(
         stage = plan.source_read_stage(read.stage_id)
         parameter = stage.parameters[0]
         expression = inline_key_relation(
-            read.expression, parameter, native.expression, producer_keys, owner.provider.name
+            read.expression,
+            parameter,
+            native.expression,
+            producer_keys,
+            owner.provider.name,
+            exact_string=owner.exact_returned_string,
         )
         preparation = stage.preparation_checks
         numeric = read.numeric_checks

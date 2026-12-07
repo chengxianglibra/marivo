@@ -15,11 +15,12 @@ from marivo.datasource.errors import (
     repair,
 )
 from marivo.datasource.ir import DatasourceIR
-from marivo.datasource.runtime.adapters import SourceSession, _invalid
+from marivo.datasource.runtime.adapters import SourceSession
 from marivo.datasource.runtime.connections import (
     DEFAULT_CONNECTION_TIMEOUT_SECONDS,
     open_backend,
 )
+from marivo.datasource.runtime.read_types import invalid_source_read
 
 
 def open_source_session(
@@ -73,7 +74,7 @@ def probe_backend(backend_name: str, backend: BaseBackend) -> None:
             or len(result) != 1
             or result.iloc[0, 0] != 1
         ):
-            raise _invalid("one Ibis literal result equal to 1", repr(result))
+            raise invalid_source_read("one Ibis literal result equal to 1", repr(result))
         query.rows = len(result)
     except BaseException as error:
         query.error = error

@@ -348,11 +348,11 @@ def _native_local_projection(
     return expression, checks
 
 
-def _common_read_issue(
-    owner: SourceSession, stage: SourceReadStage, read: LoweredRead
-) -> str | None:
-    if read_members(stage):
-        if not owner.provider.query_policy.supports_fused_arithmetic or any(
+def _common_read_issue(owner: SourceSession, stage: SourceReadStage) -> str | None:
+    members = read_members(stage)
+    if members and (
+        not owner.provider.query_policy.supports_fused_arithmetic
+        or any(
             read_reduction(member) is None
             or read_components(member) is not None
             or read_finish(member) is not None
@@ -362,14 +362,10 @@ def _common_read_issue(
             or require_reduction(member).sampled
             or require_reduction(member).window_key is not None
             or require_reduction(member).preserve_sample_presence
-            for member in read_members(stage)
-        ):
-            return "common producer retains its original component or sample finish"
-        if owner.provider.query_policy.key_fusion != "local":
-            for member in read_members(stage):
-                issue = qualify_query_source(owner, member, read, frozenset())
-                if issue is not None:
-                    return issue
+            for member in members
+        )
+    ):
+        return "common producer retains its original component or sample finish"
     return None
 
 
@@ -493,24 +489,9 @@ class _NativeRelationLowerer:
             if stage.inputs or stage.parameters or stage.attribute_state or stage.attribute_native:
                 return "producer retains a previously checked native boundary"
             return _project_native_read(stage, read, owner.provider.name)
-        common_issue = _common_read_issue(owner, stage, read)
+        common_issue = _common_read_issue(owner, stage)
         if common_issue is not None:
             return common_issue
-        if owner.provider.query_policy.needs_remote_carrier_qualification:
-            issue = qualify_query_source(
-                owner,
-                stage,
-                read,
-                frozenset(identities),
-                frozenset(
-                    column.slot_id for column in stage.columns if column.slot_id not in identities
-                )
-                if field_input
-                else frozenset(),
-                exact_fields=self.frame_endpoint and field_input,
-            )
-            if issue is not None:
-                return issue
         admitted = {
             name
             for name, expected, _ in stage.preparation_checks
@@ -570,7 +551,37 @@ class _NativeRelationLowerer:
             or any(name not in admitted for name, _, _ in stage.preparation_checks)
         ):
             return "producer retains dynamic inputs, components or unsupported checks"
+        issue = self._remote_read_issue(stage, read, identities, field_input)
+        if issue is not None:
+            return issue
         return _project_native_read(stage, read, owner.provider.name)
+
+    def _remote_read_issue(
+        self, stage: SourceReadStage, read: LoweredRead, identities: set[str], field_input: bool
+    ) -> str | None:
+        owner = self.owner
+        if owner.provider.query_policy.key_fusion != "local":
+            for member in read_members(stage):
+                issue = qualify_query_source(owner, member, read, frozenset())
+                if issue is not None:
+                    return issue
+        if not owner.provider.query_policy.needs_remote_carrier_qualification:
+            return None
+        fields = (
+            frozenset(
+                column.slot_id for column in stage.columns if column.slot_id not in identities
+            )
+            if field_input
+            else frozenset()
+        )
+        return qualify_query_source(
+            owner,
+            stage,
+            read,
+            frozenset(identities),
+            fields,
+            exact_fields=self.frame_endpoint and field_input,
+        )
 
     def _local(self, stage: LocalCompute) -> NativeQueryRelation | str:
         identifier, owner = stage.stage_id, self.owner
@@ -670,6 +681,7 @@ class _NativeRelationLowerer:
                 alignment="domain"
                 if owner.provider.query_policy.uses_identity_alignment_domain
                 else "outer",
+                exact_string=owner.exact_returned_string,
             )
             if isinstance(native_formula, str):
                 return native_formula

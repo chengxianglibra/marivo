@@ -4,6 +4,8 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import datetime, timezone
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 import ibis
 import ibis.expr.operations as ops
@@ -16,7 +18,10 @@ from marivo.analysis.compiler.lowered_query import LoweredRead
 from marivo.analysis.compiler.query_stages import ProjectionRead, SourceReadStage
 from marivo.analysis.materialization import temporal_sql
 from marivo.analysis.materialization.prepared_sources import PreparedSources
+from marivo.analysis.materialization.source_query_policy import qualify_query_source
 from marivo.analysis.materialization.source_reads import _native_query_expression
+from marivo.analysis.model.data_types import DataColumn, ScalarDataType
+from marivo.datasource.ir import TableSourceIR
 from marivo.datasource.runtime.adapters import SourceSession, provider_for
 from marivo.datasource.temporal_primitives import localize
 from tests.datasource.source_cases import datasource
@@ -49,6 +54,27 @@ def temporal_calls(monkeypatch: pytest.MonkeyPatch) -> list[tuple[ops.Node, str]
 
 def _stage() -> SourceReadStage:
     return SourceReadStage("read", "native", (), (), (), ProjectionRead((), None), (), (), None)
+
+
+def test_clickhouse_optional_fusion_declines_when_column_metadata_is_denied(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        ClickHouseBackend, "get_schema", Mock(return_value=ibis.schema({"key": "string"}))
+    )
+    engine = SimpleNamespace(column_names=("engine",), result_rows=[("MergeTree",)])
+    sql = Mock(side_effect=[engine, PermissionError("system.columns")])
+    monkeypatch.setattr(ClickHouseBackend, "raw_sql", sql)
+    with _source("clickhouse") as owner:
+        bound = owner.bind(TableSourceIR("events", "facts"), source_identity="native")
+        read = LoweredRead("read", bound.relation)
+        stage = replace(
+            _stage(), columns=(DataColumn("key", "key", ScalarDataType("string"), True),)
+        )
+        assert owner.table_join_issue(bound) is None
+        assert qualify_query_source(owner, stage, read, frozenset()) is not None
+        assert sql.call_count == 2
+        assert "system.columns" in sql.call_args.args[0]
 
 
 def test_native_rewrite_reuses_expression_not_stage_or_invocation(

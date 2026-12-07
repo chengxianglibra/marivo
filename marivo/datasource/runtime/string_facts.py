@@ -7,7 +7,7 @@ from collections.abc import Callable
 import ibis.expr.operations as ops
 from ibis.backends import BaseBackend
 
-from marivo.datasource.engines.base import EngineProfile
+from marivo.datasource.engines.base import EngineProfile, SourceSchemaFacts, SourceTableCatalog
 from marivo.datasource.ir import (
     CsvSourceIR,
     DatasourceIR,
@@ -20,14 +20,19 @@ from marivo.datasource.runtime.read_types import BoundSource
 
 class SourceStringFacts:
     def __init__(
-        self, profile: EngineProfile, datasource: DatasourceIR, backend: BaseBackend
+        self,
+        profile: EngineProfile,
+        datasource: DatasourceIR,
+        backend: BaseBackend,
+        catalog: SourceTableCatalog | None = None,
+        schema_facts: SourceSchemaFacts | None = None,
     ) -> None:
         self._profile = profile
         self._datasource = datasource
         self._backend = backend
+        self._catalog = catalog
+        self._schema_facts = schema_facts
         self._query_string_facts: dict[tuple[str, str], bool] = {}
-        self._query_decoded_strings: dict[str, frozenset[str]] = {}
-        self._original_string_sets: dict[str, frozenset[str]] = {}
 
     def original_input_qualified(
         self,
@@ -45,7 +50,7 @@ class SourceStringFacts:
             )
         if not isinstance(bound.source, TableSourceIR) or not isinstance(leaf, ops.DatabaseTable):
             return False
-        if self._profile.table_join_issue is not None:
+        if self._catalog is not None:
             return table_join_issue(bound) is None
         return self._profile.query_policy.key_fusion != "none"
 
@@ -57,30 +62,28 @@ class SourceStringFacts:
         if not isinstance(bound.source, TableSourceIR):
             return "Remote original strings require a physical table collation"
         try:
-            if policy.columns is not None:
-                identity = bound.facts.source_identity
-                if identity not in self._original_string_sets:
-                    self._original_string_sets[identity] = policy.columns(
-                        self._backend, self._datasource, bound.source
-                    )
-                supported = column in self._original_string_sets[identity]
-            else:
-                assert policy.column is not None
+            if self._catalog is not None:
+                supported = column in self._catalog.decoded_strings(bound.source, enums=True)
+            elif policy.column is not None:
                 supported = policy.column(self._backend, self._datasource, bound.source, column)
+            elif self._schema_facts is not None:
+                leaves = bound.relation.op().find(ops.DatabaseTable)
+                columns = (
+                    self._schema_facts.varchar_columns(leaves[0]) if len(leaves) == 1 else None
+                )
+                if columns is None:
+                    return policy.unavailable
+                supported = column in columns
+            else:
+                return policy.unavailable
         except Exception:
             return policy.unavailable
         return None if supported else policy.unsupported.format(column=column)
 
     def query_string_columns(self, bound: BoundSource) -> frozenset[str]:
         """Read and retain decoded string columns for this invocation."""
-        inspect = self._profile.dialect.query_string_columns
-        assert inspect is not None and isinstance(bound.source, TableSourceIR)
-        identity = bound.facts.source_identity
-        if identity not in self._query_decoded_strings:
-            self._query_decoded_strings[identity] = inspect(
-                self._backend, self._datasource, bound.source
-            )
-        return self._query_decoded_strings[identity]
+        assert self._catalog is not None and isinstance(bound.source, TableSourceIR)
+        return self._catalog.decoded_strings(bound.source)
 
     def original_key_string(self, bound: BoundSource, column: str) -> bool:
         """Admit a source string whose native equality matches returned bytes."""

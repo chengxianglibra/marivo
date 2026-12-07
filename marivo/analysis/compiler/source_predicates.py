@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from typing import TypeAlias
 
 import ibis.expr.operations as ops
 import ibis.expr.types as ir
 
 from marivo.datasource.runtime_spi import query_dialect, query_policy
+
+ExactReturnedString: TypeAlias = Callable[[ir.Value], bool]
 
 
 def string_bytes(value: ir.Value, provider: str) -> ir.Value:
@@ -56,9 +59,35 @@ def source_parameter_comparisons(expression: ir.Table, name: str, provider: str)
     )
 
 
-def same_returned_key(left: ir.Value, right: ir.Value, provider: str) -> ir.BooleanValue:
+def _string_literal(value: ir.Value) -> bool:
+    node = value.op()
+    return isinstance(node, ops.Literal) and (node.value is None or isinstance(node.value, str))
+
+
+def _native_string_pair(
+    left: ir.Value, right: ir.Value, exact_string: ExactReturnedString | None
+) -> bool:
+    if exact_string is None:
+        return False
+    left_exact, right_exact = exact_string(left), exact_string(right)
+    return (left_exact and (right_exact or _string_literal(right))) or (
+        right_exact and _string_literal(left)
+    )
+
+
+def same_returned_key(
+    left: ir.Value,
+    right: ir.Value,
+    provider: str,
+    *,
+    exact_string: ExactReturnedString | None = None,
+) -> ir.BooleanValue:
     """Match complete returned keys independently of source string collations."""
-    if left.type().is_string() and right.type().is_string():
+    if (
+        left.type().is_string()
+        and right.type().is_string()
+        and not _native_string_pair(left, right, exact_string)
+    ):
         left, right = string_bytes(left, provider), string_bytes(right, provider)
     result = left.identical_to(right)
     assert isinstance(result, ir.BooleanValue)
@@ -70,13 +99,15 @@ def aggregate_returned_keys(
     keys: tuple[str, ...],
     metrics: Mapping[str, ir.Value],
     provider: str,
+    *,
+    exact_string: ExactReturnedString | None = None,
 ) -> ir.Table:
     """Aggregate completed values using the exact returned coordinate identities."""
     groups: dict[str, ir.Value] = {}
     aggregates = dict(metrics)
     for index, name in enumerate(keys):
         value = table[name]
-        if value.type().is_string():
+        if value.type().is_string() and not (exact_string is not None and exact_string(value)):
             groups[f"__returned_key_{index}"] = string_bytes(value, provider)
             aggregates[name] = value.min()
         else:
@@ -85,8 +116,15 @@ def aggregate_returned_keys(
     return result.select(*keys, *metrics)
 
 
-def distinct_returned_keys(table: ir.Table, provider: str) -> ir.Table:
+def distinct_returned_keys(
+    table: ir.Table, provider: str, *, exact_string: ExactReturnedString | None = None
+) -> ir.Table:
     """Deduplicate returned tuples without inherited or session string collations."""
-    if not any(table[name].type().is_string() for name in table.columns):
+    if not any(
+        value.type().is_string() and not (exact_string is not None and exact_string(value))
+        for value in (table[name] for name in table.columns)
+    ):
         return table.distinct()
-    return aggregate_returned_keys(table, tuple(table.columns), {}, provider)
+    return aggregate_returned_keys(
+        table, tuple(table.columns), {}, provider, exact_string=exact_string
+    )

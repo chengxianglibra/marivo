@@ -19,7 +19,6 @@ from marivo.datasource.ir import DatasourceIR, TableSourceIR
 from marivo.datasource.temporal_primitives import localize, timestamp
 
 KeyRows: TypeAlias = tuple[tuple[object, ...], ...]
-ReadStringColumns: TypeAlias = Callable[[BaseBackend, DatasourceIR, TableSourceIR], frozenset[str]]
 ReadStringColumn: TypeAlias = Callable[[BaseBackend, DatasourceIR, TableSourceIR, str], bool]
 BindKeyMembership: TypeAlias = Callable[
     [sch.Schema, KeyRows, Mapping[str, ir.Value], Callable[[], int] | None],
@@ -113,7 +112,6 @@ class OriginalStringPolicy:
     """Physical qualification of strings used by original source recomputation."""
 
     column: ReadStringColumn | None = None
-    columns: ReadStringColumns | None = None
     unavailable: str = "Remote original strings require visible deterministic collation metadata"
     unsupported: str = "Remote original strings retain a nondeterministic collation boundary"
 
@@ -132,6 +130,7 @@ class EngineQueryPolicy:
     accepts_nonfinite_inline_time_keys: bool = False
     supports_file_parameters: bool = False
     requires_reducer_admission: bool = True
+    share_compare_source_sessions: bool = False
 
     @property
     def supports_fused_arithmetic(self) -> bool:
@@ -158,7 +157,7 @@ class QueryDialectProfile:
     string_equality: Callable[[ops.Equals], ops.Value] | None = None
     original_input: ReadOriginalInput | None = None
     original_strings: OriginalStringPolicy | None = None
-    query_string_columns: ReadStringColumns | None = None
+    requires_decoded_string_catalog: bool = False
     original_string_column: ReadStringColumn | None = None
     date_bounds: tuple[date, date] = (date.min, date.max)
     date_literal: Callable[[date, dt.DataType], ir.Value] = _date_literal

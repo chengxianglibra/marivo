@@ -61,6 +61,12 @@ metadata requirements remain owned by their methods, as described under
 [physical carriers](#physical-numeric-and-temporal-carriers). Direct projection,
 is_null and persistence preserve validity without a numeric scan.
 
+Local comparisons can use Arrow kernels for compatible exact carriers. Mixed
+numeric comparisons use the retained scalar values and native Decimal context.
+For example, `Decimal('0.1') < 0.1` is true because the binary floating-point
+literal is slightly greater than the exact decimal. The predicate's Boolean
+value and its validity are preserved separately through local expression evaluation.
+
 At a bound Float64 arithmetic boundary, local operands are converted to Float64
 with ordinary rounding, including integers above 2**53. This applies to mixed
 integer/floating addition, subtraction and multiplication, and to division and

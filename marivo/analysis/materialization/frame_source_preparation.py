@@ -51,7 +51,10 @@ from marivo.analysis.materialization.key_predicate_pushdown import push_source_k
 from marivo.analysis.materialization.native_calendar import bind_pandas_calendars
 from marivo.analysis.materialization.optimization import optimize_lowered_source
 from marivo.analysis.materialization.prepared_sources import PreparedSources
-from marivo.analysis.materialization.query_source_dependencies import query_entities
+from marivo.analysis.materialization.query_source_dependencies import (
+    query_datasources,
+    query_entities,
+)
 from marivo.analysis.materialization.query_sources import (
     open_query_sources,
     prepare_source_free_populations,
@@ -91,7 +94,7 @@ from marivo.analysis.model.frame_metadata import (
 from marivo.analysis.model.frame_structure import PendingDataColumn, PendingDataSchema, axis_role
 from marivo.analysis.model.optimization_policy import DEFAULT_OPTIMIZATION_POLICY
 from marivo.analysis.model.time_facts import FrameSourceTime, merge_source_times
-from marivo.datasource.runtime_spi import JsonResponseCache, SourceSession
+from marivo.datasource.runtime_spi import JsonResponseCache, SourceSession, query_policy
 from marivo.datasource.spi import TableSourceIR
 from marivo.semantic.spi import normalize_target_entity
 
@@ -227,7 +230,13 @@ def prepare_frame_sources(
         ):
             qualify_source_inputs(backing.root.graph, backing.root.state)
     state = _FrameSourcePreparation(
-        captured, stack, run_interval_domain, list(captured.operations), policy, protected_inputs
+        captured,
+        stack,
+        run_interval_domain,
+        list(captured.operations),
+        policy,
+        protected_inputs,
+        captured.compared_sources(),
     )
     for input_id, current in captured.source_frames.items():
         state.prepare(input_id, current)
@@ -263,6 +272,7 @@ class _FrameSourcePreparation:
     operations: list[FrameOperationName]
     policy: OptimizationPolicy
     protected_inputs: frozenset[int]
+    compared_sources: frozenset[str]
     connection_services: dict[tuple[Path, int], DatasourceConnectionService] = field(
         default_factory=dict
     )
@@ -398,7 +408,13 @@ class _FrameSourcePreparation:
             service = self.stack.enter_context(binding.connection.operation())
             self.connection_services[scope] = service
         timezone = frame_local(current).report_timezone_name
-        shared = self._repeatable_source_sessions(scope, timezone, binding, graph)
+        shared = self._repeatable_source_sessions(
+            scope,
+            timezone,
+            binding,
+            graph,
+            compared=frame_input_id(current) in self.compared_sources,
+        )
         prepared = self.stack.enter_context(
             open_query_sources(
                 service,
@@ -421,16 +437,23 @@ class _FrameSourcePreparation:
         timezone: str,
         binding: SourceFrameBinding,
         graph: BoundGraph,
+        *,
+        compared: bool,
     ) -> dict[str, SourceSession] | None:
-        if (
-            "align" not in self.operations
-            or not self.policy.allows("frame_terminal_align")
-            or not all(
-                isinstance(
-                    normalize_target_entity(binding.state.registry, path).source, TableSourceIR
-                )
-                for path in query_entities(graph, binding.state)
+        align = "align" in self.operations and self.policy.allows("frame_terminal_align")
+        if not (align or compared):
+            return None
+        entities = query_entities(graph, binding.state)
+        if any(
+            not isinstance(
+                normalize_target_entity(binding.state.registry, path).source, TableSourceIR
             )
+            for path in entities
+        ):
+            return None
+        if not align and any(
+            not query_policy(datasource.backend_type).share_compare_source_sessions
+            for datasource in query_datasources(entities, binding.state).values()
         ):
             return None
         # Equal transport, clock and immutable semantic state share one owner.

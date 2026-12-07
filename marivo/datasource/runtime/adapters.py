@@ -9,6 +9,7 @@ from __future__ import annotations
 import random
 import time
 from collections.abc import Iterable, Mapping, Sequence
+from contextlib import nullcontext
 from dataclasses import replace
 from pathlib import Path
 from uuid import uuid4
@@ -25,9 +26,9 @@ from ibis.backends import BaseBackend
 from marivo._kernel import execution_log as _execution_log
 from marivo._kernel.validation import nonempty_text
 from marivo.datasource import credentials as cr
-from marivo.datasource._expression_fields import physical_fields
+from marivo.datasource._expression_fields import direct_physical_field, physical_fields
 from marivo.datasource._lifetime import BackendLease
-from marivo.datasource.arrow_types import native_pandas_type
+from marivo.datasource.arrow_types import native_pandas_type, require_decimal_transport
 from marivo.datasource.engines import (
     SUPPORTED_BACKEND_TYPES,
     EngineProfile,
@@ -70,45 +71,15 @@ from marivo.datasource.runtime.read_types import (
     _IssuedRead,
     issued_by,
 )
+from marivo.datasource.runtime.read_types import (
+    invalid_source_read as _invalid,
+)
 from marivo.datasource.runtime.string_facts import SourceStringFacts
 from marivo.datasource.runtime.table_source import table_source_expression
 from marivo.datasource.runtime.timezone import verify_source_timezone
 
 # Upper backoff bounds before each resubmission; each wait is jittered to [50%, 100%].
 _SOURCE_RETRY_DELAYS_SECONDS = (1.0, 4.0)
-
-
-def _invalid(expected: str, received: str) -> DatasourceSourceCapabilityError:
-    return DatasourceSourceCapabilityError(
-        message="Governed source read cannot satisfy its binding.",
-        expected=expected,
-        received=received,
-        location="datasource adapter",
-        repair=repair(
-            kind="inspect",
-            canonical_id="inspect",
-            action="Bind the declared source and use an expression qualified for this datasource.",
-        ),
-    )
-
-
-def _require_decimal_transport(frame: pd.DataFrame, schema: pa.Schema) -> None:
-    """Reject floating transport only when the actual issued SQL returns Decimal."""
-    for field in schema:
-        if pa.types.is_decimal(field.type) and pa.types.is_floating(
-            pa.array(frame[field.name], from_pandas=True).type
-        ):
-            raise DatasourceSourceCapabilityError(
-                message="Exact Decimal values arrived through floating transport.",
-                expected=f"{field.name}: exact {field.type} values",
-                received=f"{field.name}: floating carrier",
-                location="datasource adapter",
-                repair=repair(
-                    kind="inspect",
-                    canonical_id="inspect",
-                    action="Use a reader or source view preserving Decimal values. Do not cast rounded floats back to Decimal; original integer precision cannot be recovered.",
-                ),
-            )
 
 
 def provider_for(backend: str) -> EngineProfile:
@@ -190,10 +161,16 @@ class SourceSession:
         self._bindings_by_identity: dict[str, tuple[SourceIR, dict[str, object]]] = {}
         self._json_responses = json_responses
         self._bound_sources: dict[str, BoundSource] = {}
-        self.stored_projection = StoredProjectionFacts(provider, datasource, backend, self._token)
-        self.string_facts = SourceStringFacts(provider, datasource, backend)
-        self._table_engines: dict[str, str | None] = {}
-        self._table_join_issues: dict[str, str | None] = {}
+        schema_facts = provider.source_schema_facts
+        self._schema_facts = None if schema_facts is None else schema_facts(backend, datasource)
+        table_catalog = provider.source_table_catalog
+        self._table_catalog = None if table_catalog is None else table_catalog(backend, datasource)
+        self.stored_projection = StoredProjectionFacts(
+            provider, datasource, backend, self._token, self._table_catalog
+        )
+        self.string_facts = SourceStringFacts(
+            provider, datasource, backend, self._table_catalog, self._schema_facts
+        )
         self._key_relations: dict[str, ops.InMemoryTable] = {}
         self._key_request_limit: tuple[int, str] | None = None
         self._verified_source_timezones: set[str] = set()
@@ -323,7 +300,11 @@ class SourceSession:
                 raise _invalid(
                     "no runtime parameters for a table source", repr(tuple(source_params))
                 )
-            relation = table_source_expression(self._backend, source)
+            capture = (
+                self._schema_facts.capture() if self._schema_facts is not None else nullcontext()
+            )
+            with capture:
+                relation = table_source_expression(self._backend, source)
         elif isinstance(source, CsvSourceIR) and self.provider.name == "duckdb":
             if source_params:
                 raise _invalid("no runtime parameters for a CSV source", repr(tuple(source_params)))
@@ -418,34 +399,37 @@ class SourceSession:
         self._ensure_open()
         if not issued_by(binding, self._token):
             raise _invalid("a source bound by this session", "foreign source binding")
-        table_engine = self.provider.table_engine
-        if table_engine is None or not isinstance(binding.source, TableSourceIR):
+        if self._table_catalog is None or not isinstance(binding.source, TableSourceIR):
             raise _invalid("a named ClickHouse table or view", repr(binding.source))
+        with cr.backend_errors(self._backend):
+            return self._table_catalog.engine(binding.source)
 
-        identity = binding.facts.source_identity
-        if identity not in self._table_engines:
-            with cr.backend_errors(self._backend):
-                self._table_engines[identity] = table_engine(
-                    self._backend, self.datasource, binding.source
-                )
-        return self._table_engines[identity]
+    @property
+    def checks_table_topology(self) -> bool:
+        """Whether this provider qualifies physical join topology before reading rows."""
+        return self._table_catalog is not None
 
     def table_join_issue(self, binding: BoundSource) -> str | None:
         """Reuse invocation-owned physical topology facts for this exact binding."""
         self._ensure_open()
         if not issued_by(binding, self._token):
             raise _invalid("a source bound by this session", "foreign source binding")
-        table_join_issue = self.provider.table_join_issue
-        if table_join_issue is None or not isinstance(binding.source, TableSourceIR):
+        if self._table_catalog is None or not isinstance(binding.source, TableSourceIR):
             raise _invalid("a named ClickHouse table or view", repr(binding.source))
+        with cr.backend_errors(self._backend):
+            return self._table_catalog.join_issue(binding.source)
 
-        identity = binding.facts.source_identity
-        if identity not in self._table_join_issues:
-            with cr.backend_errors(self._backend):
-                self._table_join_issues[identity] = table_join_issue(
-                    self._backend, self.datasource, binding.source
-                )
-        return self._table_join_issues[identity]
+    def exact_returned_string(self, value: ir.Value) -> bool:
+        """Prove direct VARCHAR equality from this session's actual table binding."""
+        self._ensure_open()
+        if self._schema_facts is None or not value.type().is_string():
+            return False
+        field = direct_physical_field(value.op())
+        if field is None or not isinstance(field.rel, ops.DatabaseTable):
+            return False
+        columns = self._schema_facts.varchar_columns(field.rel)
+        # Schema facts are captured only during this session's governed binds.
+        return columns is not None and field.name in columns
 
     def compile(
         self,
@@ -651,7 +635,15 @@ class SourceSession:
                         )
                         use_native = governed_query or not self.provider.issued_query_only
                         read_issued = self.provider.read_issued_query
-                        if use_native and read_issued is not None:
+                        admitted = self.provider.governed_issued_read
+                        if (
+                            use_native
+                            and read_issued is not None
+                            and (
+                                admitted is None
+                                or (proof.requirements and governed_query and admitted(table))
+                            )
+                        ):
                             result = read_issued(
                                 self._backend, proof.sql, table, proof.schema, mark_submitted
                             )
@@ -690,7 +682,7 @@ class SourceSession:
                     repr(tuple(result.columns)),
                 )
             query.rows = len(result)
-            _require_decimal_transport(result, proof.schema)
+            require_decimal_transport(result, proof.schema)
             submission.state = "succeeded"
             return result
         except BaseException as error:
@@ -753,6 +745,10 @@ class SourceSession:
         self._compilation_memo.entries.clear()
         self._bindings_by_identity.clear()
         self._bound_sources.clear()
+        if self._schema_facts is not None:
+            self._schema_facts.clear()
+        if self._table_catalog is not None:
+            self._table_catalog.clear()
         self._verified_source_timezones.clear()
         for node in self._key_relations.values() if self.provider.name == "duckdb" else ():
             try:

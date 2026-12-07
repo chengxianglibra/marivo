@@ -3,19 +3,15 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Iterator, Mapping
-from contextlib import closing, contextmanager
+from contextlib import contextmanager
 from dataclasses import replace
-from functools import partial
-from operator import itemgetter
-from typing import Literal, cast
+from typing import Literal
 
 import ibis
 import ibis.expr.schema as sch
 import ibis.expr.types as ir
 from ibis.backends import BaseBackend
 from ibis.backends.sql.datatypes import TrinoType
-from ibis.common.exceptions import TableNotFound
-from sqlglot import expressions as sge
 
 from marivo.datasource.engines._trino_bounded import read_bounded_raw_sql
 from marivo.datasource.engines.aggregate_policy import TRINO_AGGREGATES
@@ -52,9 +48,11 @@ from marivo.datasource.engines.trino_metadata import (
 from marivo.datasource.engines.trino_query import (
     _trino_namespace,
     inline_key_relation,
+    issued_read_eligible,
+    read_issued_query,
     string_bytes,
-    varchar_columns,
 )
+from marivo.datasource.engines.trino_schema import TrinoSchemaFacts, table_schema
 from marivo.datasource.errors import (
     _backend_failure_summary,
 )
@@ -106,44 +104,6 @@ def connect(name: str, kwargs: Mapping[str, object]) -> BaseBackend:
     return backend
 
 
-def _get_table_schema(
-    backend: BaseBackend,
-    table_name: str,
-    *,
-    catalog: str | None,
-    database: str | None,
-) -> sch.Schema:
-    """Read one table's physical columns and restore ordinal order locally."""
-    query = (
-        sge.select(
-            sge.column("column_name"),
-            sge.column("data_type"),
-            sge.column("is_nullable").eq(sge.convert("YES")).as_("nullable"),
-            sge.column("ordinal_position"),
-        )
-        .from_(sge.table_("columns", db="information_schema", catalog=catalog))
-        .where(
-            sge.column("table_name").eq(sge.convert(table_name)),
-            sge.column("table_schema").eq(sge.convert(database or backend.current_database)),
-        )
-    )
-    with closing(backend.raw_sql(query)) as cursor:
-        # Trino returns lists. The fixed projection determines each tuple's field types.
-        rows = cast(
-            "list[tuple[str, str, bool | None, int]]",
-            [tuple(row) for row in cursor.fetchall()],
-        )
-    if not rows:
-        raise TableNotFound(sge.table_(table_name, db=database, catalog=catalog).sql(backend.name))
-    type_mapper: type[TrinoType] = backend.compiler.type_mapper
-    return sch.Schema(
-        {
-            name: type_mapper.from_string(data_type, nullable=nullable)
-            for name, data_type, nullable, _ in sorted(rows, key=itemgetter(3))
-        }
-    )
-
-
 def _configure_schema_lookup(backend: BaseBackend) -> None:
     """Bind ordinary tables and qualified partition metadata tables."""
     if not callable(getattr(backend, "get_schema", None)):
@@ -156,7 +116,7 @@ def _configure_schema_lookup(backend: BaseBackend) -> None:
         database: str | None = None,
     ) -> sch.Schema:
         if catalog is None or database is None or not table_name.endswith("$partitions"):
-            return _get_table_schema(backend, table_name, catalog=catalog, database=database)
+            return table_schema(backend, table_name, catalog=catalog, database=database)
         rows = _trino_rows(
             backend,
             "trino.show_columns",
@@ -739,7 +699,7 @@ PROFILE = EngineProfile(
     dialect=QueryDialectProfile(
         aggregates=TRINO_AGGREGATES,
         string_bytes=string_bytes,
-        original_strings=OriginalStringPolicy(columns=partial(varchar_columns, read=_trino_rows)),
+        original_strings=OriginalStringPolicy(),
         native_subday_grains=frozenset({"second", "minute", "hour"}),
         preview_requires_terminal_scope=True,
         supports_per_row_attribute_time=True,
@@ -753,10 +713,14 @@ PROFILE = EngineProfile(
         float_order_keys=floating_order_keys,
     ),
     arrow_reads=True,
+    read_issued_query=read_issued_query,
+    governed_issued_read=issued_read_eligible,
+    source_schema_facts=TrinoSchemaFacts,
     query_policy=EngineQueryPolicy(
         key_fusion="numeric",
         sample_fusion=True,
         inline_key_relation=inline_key_relation,
+        share_compare_source_sessions=True,
     ),
     name="trino",
     aliases=("presto",),

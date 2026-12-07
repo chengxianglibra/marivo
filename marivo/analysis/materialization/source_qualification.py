@@ -171,7 +171,7 @@ def qualify_original_source(
     ):
         return "original fiber has no qualified physical backend route"
 
-    if owner.provider.table_join_issue is not None:
+    if owner.checks_table_topology:
         for bound in prepared.bound.values():
             if bound.relation.op() not in raw.op().find(ops.DatabaseTable):
                 continue
@@ -291,7 +291,7 @@ def qualify_attribute_game_sources(prepared: PreparedSources, plan: QueryPlan) -
             input_failure(
                 "unqualified_contribution_route", "replacement states require native tables"
             )
-        if owner.provider.table_join_issue is not None:
+        if owner.checks_table_topology:
             try:
                 issue = owner.table_join_issue(bound)
             except Exception:

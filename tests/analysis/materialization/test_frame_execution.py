@@ -168,6 +168,40 @@ def test_select_where_keep_input_sequence_and_null_masks() -> None:
     assert _keys(data.copy_rows()) == ["C", "A", "B", None]
 
 
+def test_fixed_comparison_distinguishes_exact_decimal_float_and_valid_nan(tmp_path: Path) -> None:
+    schema = replace(
+        _data().schema,
+        values=(
+            DataColumn("a", "a", DecimalDataType(18, 1), True),
+            DataColumn("b", "b", ScalarDataType("float64"), True),
+        ),
+    )
+    data = CompletedFrameData(
+        schema,
+        pd.DataFrame(
+            {
+                "key": ["nan", "null", "finite", "infinity", "zero"],
+                "a": [Decimal("0.1"), None, Decimal("0.2"), Decimal("0.1"), Decimal("-0.1")],
+                "b": pd.arrays.ArrowExtensionArray(
+                    pa.array([float("nan"), None, 0.1, float("inf"), -0.0], from_pandas=False)
+                ),
+            }
+        ),
+    )
+    runtime = DatasetRuntime.create(tmp_path, "exact-comparisons", timezone="UTC")
+    metadata = FrameResultMetadata(
+        "comparison-input", EvaluationRecord(datetime(2026, 12, 7, tzinfo=timezone.utc), (), ())
+    )
+    frame = AnalysisFrame._from_memory(runtime.local, CompletedFrameResult(data, metadata))
+    a, b = frame["a"], frame["b"]
+    masks = frame.select({"ordered": b < 1.0, "mixed": a < 0.1, "missing": b.is_null()}).to_pandas()
+    assert masks["ordered"].tolist() == [False, pd.NA, True, False, True]
+    assert masks["mixed"].tolist() == [True, pd.NA, False, True, True]
+    assert masks["missing"].tolist() == [False, True, False, False, False]
+    selected = frame.where(~(b < 1.0) & (a < 0.1)).to_pandas()
+    assert selected.iloc[:, 0].tolist() == ["nan", "infinity"]
+
+
 def test_fixed_ordered_integer_comparisons_keep_exact_values_and_keys(tmp_path: Path) -> None:
     minimum, maximum = -(2**63), 2**63 - 1
     large = 2**53 + 3

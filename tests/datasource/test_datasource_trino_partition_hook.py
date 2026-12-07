@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from itertools import islice
 from pathlib import Path
 from typing import Literal
 
 import ibis
+import ibis.expr.types as ir
+import pandas as pd
 import pytest
 from ibis.backends.trino import Backend
 from ibis.expr import datatypes as dt
@@ -16,6 +18,10 @@ import marivo.datasource as md
 from marivo.datasource.engines.trino import _partition_projection, connect
 from marivo.datasource.errors import DatasourceConnectionError
 from marivo.datasource.metadata_types import ColumnMetadata, PartitionMetadata, TableMetadata
+from marivo.datasource.runtime.adapters import SourceSession, provider_for
+from marivo.datasource.runtime.read_types import PhysicalRequirement
+from tests.datasource.source_cases import datasource
+from tests.support.execution_logs import execution_records
 
 
 class _Cursor:
@@ -66,6 +72,137 @@ def test_trino_table_binding_orders_unsorted_column_metadata(
     (sql,) = statements
     assert "ordinal_position" in sql
     assert "ORDER BY" not in sql.upper()
+
+
+def test_trino_binding_retains_physical_string_proof_for_the_exact_catalog(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    statements: list[str] = []
+    default_schema_reads: list[Backend] = []
+
+    def current_schema(backend: Backend) -> str:
+        default_schema_reads.append(backend)
+        return "sales"
+
+    def raw_sql(_backend: Backend, query: object) -> _Cursor:
+        sql = str(query)
+        statements.append(sql)
+        physical_type = "char(8)" if "hive.information_schema" in sql else "varchar(8)"
+        return _Cursor(
+            ("column_name", "data_type", "nullable", "ordinal_position"),
+            [("value", physical_type, True, 1)],
+        )
+
+    monkeypatch.setattr(Backend, "raw_sql", raw_sql)
+    monkeypatch.setattr(Backend, "current_database", property(current_schema))
+    backend = connect(
+        "warehouse", {"host": "trino.invalid", "catalog": "iceberg", "user": "reader"}
+    )
+    profile = provider_for("trino")
+    with SourceSession(profile, datasource("trino", {"catalog": "iceberg"}), backend) as owner:
+        first = owner.bind(md.table("events"), source_identity="first")
+        explicit = owner.bind(
+            md.table("events", database=("iceberg", "sales")), source_identity="explicit"
+        )
+        other = owner.bind(md.table("events", database=("hive", "sales")), source_identity="other")
+        assert first.relation.schema() == other.relation.schema()
+        assert owner.exact_returned_string(first.relation["value"])
+        assert owner.exact_returned_string(
+            explicit.relation.select(label=explicit.relation["value"])["label"]
+        )
+        assert not owner.exact_returned_string(other.relation["value"])
+        assert not owner.exact_returned_string(first.relation["value"].lower())
+        assert len(default_schema_reads) == 1
+        assert len(statements) == 2
+
+
+@pytest.mark.parametrize("interrupted", [False, True])
+def test_trino_issued_query_submits_once_and_closes_across_batches(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    interrupted: bool,
+) -> None:
+    statement_sql: list[str] = []
+    compilations: list[str] = []
+    cursor_closes: list[_Cursor] = []
+    compile_sql = Backend.compile
+    columns = ("column_name", "data_type", "nullable", "ordinal_position")
+    metadata = [("id", "bigint", True, 1), ("score", "double", True, 2)]
+    business_cursor = _Cursor(("id", "score"), [(2**53 + 1, float("nan")), (None, None)])
+    fetch_count = 0
+
+    def fetchmany(cursor: _Cursor, size: int) -> list[Sequence[object]]:
+        nonlocal fetch_count
+        fetch_count += 1
+        if interrupted and fetch_count == 2:
+            raise KeyboardInterrupt
+        return list(islice(cursor.rows, min(size, 1)))
+
+    def raw_sql(_backend: Backend, query: object) -> _Cursor:
+        statement = str(query)
+        if "information_schema.columns" in statement:
+            return _Cursor(columns, metadata)
+        statement_sql.append(statement)
+        return business_cursor
+
+    def close(cursor: _Cursor) -> None:
+        cursor_closes.append(cursor)
+
+    def compiled(
+        backend: Backend,
+        expression: ir.Expr,
+        *,
+        limit: int | None = None,
+        params: Mapping[ir.Expr, object] | None = None,
+        pretty: bool = False,
+    ) -> str:
+        result: str = compile_sql(backend, expression, limit=limit, params=params, pretty=pretty)
+        compilations.append(result)
+        return result
+
+    monkeypatch.setattr(Backend, "raw_sql", raw_sql)
+    monkeypatch.setattr(Backend, "compile", compiled)
+    monkeypatch.setattr(_Cursor, "fetchmany", fetchmany)
+    monkeypatch.setattr(_Cursor, "close", close)
+    backend = connect(
+        "warehouse", {"host": "trino.invalid", "catalog": "iceberg", "user": "reader"}
+    )
+    with SourceSession(
+        provider_for("trino"),
+        datasource("trino", {"catalog": "iceberg"}),
+        backend,
+        project_root=tmp_path,
+    ) as owner:
+        bound = owner.bind(
+            md.table("events", database=("iceberg", "sales")), source_identity="events"
+        )
+        qualified = owner.qualify(
+            bound, PhysicalRequirement("query.source_read", 1, frozenset({"scan", "filter"}))
+        )
+        cutoff = ibis.param(dt.int64)
+        expression = bound.relation.filter(
+            (bound.relation["id"] > cutoff) | bound.relation["id"].isnull()
+        )
+        issued = owner.compile(
+            qualified,
+            expression,
+            params={cutoff: 2**53},
+            purpose="query.read",
+            expected_schema=expression.schema().to_pyarrow(),
+        )
+        assert "9007199254740992" in issued.sql
+        if interrupted:
+            with pytest.raises(KeyboardInterrupt):
+                owner.execute(issued)
+            assert owner.submissions[-1].state == "failed"
+        else:
+            result = owner.execute(issued)
+            assert result["id"].tolist() == [2**53 + 1, pd.NA]
+            assert result["score"].isna().tolist() == [False, True]
+            assert result["score"].iloc[0] != result["score"].iloc[0]
+    assert statement_sql == compilations == [issued.sql]
+    assert cursor_closes.count(business_cursor) == 1
+    assert any(record.get("sql") == issued.sql for record in execution_records(tmp_path))
 
 
 @pytest.mark.parametrize("failure", [None, "schema", "values", "connection"])

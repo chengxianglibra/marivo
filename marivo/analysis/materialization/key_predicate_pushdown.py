@@ -259,7 +259,7 @@ def _group_issue(
     return None
 
 
-def _predicate(test: _KeyTest, key: ir.Value, provider: str) -> ir.BooleanValue | None:
+def _predicate(test: _KeyTest, key: ir.Value, owner: SourceSession) -> ir.BooleanValue | None:
     value = test.value
     if test.operation == "not_null":
         return key.notnull()
@@ -276,8 +276,10 @@ def _predicate(test: _KeyTest, key: ir.Value, provider: str) -> ir.BooleanValue 
             value.encode("utf-8")
         except UnicodeEncodeError:
             return None
-        key = string_bytes(key, provider)
-        literal = string_bytes(ibis.literal(value), provider)
+        literal = ibis.literal(value)
+        if not owner.exact_returned_string(key):
+            key = string_bytes(key, owner.provider.name)
+            literal = string_bytes(literal, owner.provider.name)
     else:
         return None
     if test.operation == "fix":
@@ -366,14 +368,14 @@ def _restrict_read(
     issue = _group_issue(aggregate, prepared, stage, required_nonnull, calendar_group_slot)
     if issue is not None:
         return None, issue
-    provider = prepared.sources.get(stage.source_id, prepared.source).provider.name
+    owner = prepared.sources.get(stage.source_id, prepared.source)
     predicates: list[ir.BooleanValue] = []
     for test in tests:
         value = aggregate.groups[test.slot]
         if crop_input != aggregate.parent:
             assert isinstance(value, ops.Field)
             value = ops.Field(crop_input, value.name)
-        predicate = _predicate(test, value.to_expr(), provider)
+        predicate = _predicate(test, value.to_expr(), owner)
         if predicate is None:
             return None, "the key comparison requires an unqualified operator or literal carrier"
         predicates.append(predicate)
@@ -580,7 +582,7 @@ def _crop_source_output(
             return None
     predicates: list[ir.BooleanValue] = []
     for test in tests:
-        predicate = _predicate(test, expression[slots[test.slot]], owner.provider.name)
+        predicate = _predicate(test, expression[slots[test.slot]], owner)
         if predicate is None:
             return None
         predicates.append(predicate)

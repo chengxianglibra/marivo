@@ -23,6 +23,7 @@ from marivo.datasource.ir import DatasourceIR, TableSourceIR
 from marivo.datasource.metadata_types import MetadataWarning, TableMetadata, schema_only_metadata
 
 if TYPE_CHECKING:
+    import ibis.expr.operations as ops
     import pandas as pd
     import pyarrow as pa
 
@@ -31,7 +32,26 @@ PartitionValueSource: TypeAlias = Literal["metadata", "system_catalog"]
 NativeQueryTimeout: TypeAlias = Callable[[BaseBackend, int], AbstractContextManager[None]]
 MetadataResolutionFailure: TypeAlias = Literal["metadata_unavailable"]
 ConnectBackend: TypeAlias = Callable[[str, Mapping[str, object]], BaseBackend]
-ReadTableFact: TypeAlias = Callable[[BaseBackend, DatasourceIR, TableSourceIR], str | None]
+
+
+class SourceSchemaFacts(Protocol):
+    def capture(self) -> AbstractContextManager[None]: ...
+
+    def varchar_columns(self, table: ops.DatabaseTable) -> frozenset[str] | None: ...
+
+    def clear(self) -> None: ...
+
+
+class SourceTableCatalog(Protocol):
+    def engine(self, source: TableSourceIR) -> str | None: ...
+
+    def join_issue(self, source: TableSourceIR) -> str | None: ...
+
+    def decoded_strings(self, source: TableSourceIR, *, enums: bool = False) -> frozenset[str]: ...
+
+    def stored_projection(self, table: ops.DatabaseTable) -> bool: ...
+
+    def clear(self) -> None: ...
 
 
 class IssuedQueryReader(Protocol):
@@ -222,6 +242,7 @@ class EngineProfile:
     dialect: QueryDialectProfile = field(default_factory=QueryDialectProfile)
     query_policy: EngineQueryPolicy = field(default_factory=EngineQueryPolicy)
     read_issued_query: IssuedQueryReader | None = None
+    governed_issued_read: Callable[[ir.Table], bool] | None = None
     arrow_reads: bool = False
     issued_query_only: bool = False
     connection_conflict: Callable[[Exception], bool] = no_connection_conflict
@@ -230,8 +251,8 @@ class EngineProfile:
     install_credentials: Callable[..., ProviderHttpCredentials | None] | None = None
     connect_owned: ConnectOwned | None = None
     verify_named_timezone: Callable[[BaseBackend, str], None] | None = None
-    table_engine: ReadTableFact | None = None
-    table_join_issue: ReadTableFact | None = None
+    source_schema_facts: Callable[[BaseBackend, DatasourceIR], SourceSchemaFacts] | None = None
+    source_table_catalog: Callable[[BaseBackend, DatasourceIR], SourceTableCatalog] | None = None
     validate_query: Callable[[BaseBackend, str], None] | None = None
     read_bounded_raw_sql: BoundedRawSqlReader | None = None
 

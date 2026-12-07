@@ -134,6 +134,12 @@ Ibis executes through its declared datasource and returns pandas. Fixed reads
 consume complete memory/stored data; local operations reuse existing kernels.
 There is one prepared schedule, without recursive compute or a second local SQL executor.
 
+Pending table inputs to `compare` share a Trino or ClickHouse SourceSession when
+they have the same evaluation, datasource binding, semantic state, credential
+scope and consumption timezone. The source owner retains physical bindings
+and metadata for these inputs. Each input owns its prepared schema, calendar
+and logical reads, and their checks complete before the comparison runs.
+
 Python hosts can call `mv.required_datasources(frame)` on each output before
 materialization. It returns a `frozenset[str]` of declared datasource IDs from
 the captured query and Frame-backed Population inputs, including sources needed
