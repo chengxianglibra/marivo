@@ -18,6 +18,7 @@ from ibis.expr.datatypes import (
     DataType,
 )
 
+from marivo.datasource.engines._clickhouse_raw_sql import read_bounded_raw_sql
 from marivo.datasource.engines.base import (
     AuthoringCapabilities,
     EngineMetadataIntrospection,
@@ -883,6 +884,7 @@ PROFILE = EngineProfile(
         query_string_columns=decoded_string_columns,
     ),
     read_issued_query=read_issued_query,
+    read_bounded_raw_sql=read_bounded_raw_sql,
     issued_query_only=True,
     query_policy=EngineQueryPolicy(
         key_fusion="numeric",

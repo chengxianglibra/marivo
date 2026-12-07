@@ -35,7 +35,7 @@ from marivo.datasource.inspection.raw_sql import RawSqlResult
 from marivo.datasource.runtime.adapters import provider_for
 from marivo.datasource.runtime.session_factory import open_source_session
 from marivo.datasource.store import declarations as store
-from marivo.datasource.store.authoring import ClickHouseSpec, DuckDBSpec, TrinoSpec
+from marivo.datasource.store.authoring import DuckDBSpec, TrinoSpec
 from tests.datasource.driver_audit import native_audit
 from tests.support.execution_logs import execution_records
 from tests.support.refs import as_ref
@@ -104,18 +104,10 @@ def test_raw_sql_validates_row_budget_before_selecting_datasource(max_rows: int)
     assert caught.value.effect_observed.query_executed is False
 
 
-@pytest.mark.parametrize(
-    "spec",
-    [
-        DuckDBSpec(name="bounded", path=":memory:"),
-        ClickHouseSpec(name="bounded", host="fixture.invalid"),
-    ],
-    ids=("duckdb", "clickhouse"),
-)
 def test_raw_sql_rejects_buffered_drivers_before_connection(
-    spec: DuckDBSpec | ClickHouseSpec, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    md.register(spec, project_root=tmp_path)
+    md.register(DuckDBSpec(name="bounded", path=":memory:"), project_root=tmp_path)
 
     def forbidden_connection(root: Path | None) -> None:
         pytest.fail("an unsupported bounded read must fail before opening the datasource")

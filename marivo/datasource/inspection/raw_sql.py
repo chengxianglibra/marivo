@@ -344,7 +344,7 @@ def raw_sql(
     Args:
         datasource: Loaded Datasource object or a selector returned by ``ms.ref.datasource("warehouse")``.
         sql: Single read-only SQL statement in the datasource's native dialect.
-            The statement executes verbatim, without parsing, rewriting, or an injected row limit.
+            Marivo passes the original text to the driver without adding a row limit.
         reason: Required exploration reason shown in the result. Name the
             physical or semantic question and disclose inferred assumptions.
         timeout_seconds: Requested native query timeout, defaulting to 600 seconds;
@@ -353,9 +353,9 @@ def raw_sql(
             This value does not bound the complete call or fetching.
         include_types: Whether to include returned column type labels when available.
         max_rows: Optional positive row budget. PostgreSQL via psycopg, MySQL
-            or MariaDB via PyMySQL, and Trino via the direct statement protocol
-            support bounded retrieval. Omit to read the complete result using
-            the ordinary driver path.
+            or MariaDB via PyMySQL, Trino via the direct statement protocol and
+            ClickHouse via streaming RowBinary support bounded retrieval.
+            Omit to read the complete result using the ordinary driver path.
         project_root: Optional project root for tests and embedded callers.
 
     Returns:
@@ -372,7 +372,7 @@ def raw_sql(
     Constraints:
         Rejects empty reasons, empty SQL and invalid bounds before execution.
         Bounded retrieval reads at most one extra row to detect truncation.
-        DuckDB and ClickHouse report a capability error for max_rows.
+        DuckDB rejects max_rows. Omit FORMAT for bounded ClickHouse reads.
         Use distinct SQL aliases for all columns in a bounded result.
         The row budget leaves source scans and per-row memory dependent on the
         submitted query and driver. Use filters, partition predicates, aggregation

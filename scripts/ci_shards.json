@@ -125,7 +125,8 @@
       "tests/surface/test_semantic_object_typing.py",
       "tests/surface/test_statistics_guidance.py",
       "tests/analysis/graph/test_algebra_traits.py",
-      "tests/surface/test_lazy_imports.py"
+      "tests/surface/test_lazy_imports.py",
+      "tests/datasource/test_datasource_clickhouse_bounded_raw_sql.py"
     ],
     "2": [
       "tests/analysis/graph/test_attribute_game.py",

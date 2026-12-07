@@ -42,11 +42,12 @@ SPECS: tuple[AuthoringCapability, ...] = (
     _capability(
         "raw_sql",
         "marivo.datasource.inspection.raw_sql.raw_sql",
-        "Submit terminal SQL unchanged. By default read all rows. A positive max_rows uses "
+        "Pass terminal SQL unchanged to the driver. By default read all rows. A positive max_rows uses "
         "bounded retrieval with psycopg (PostgreSQL), PyMySQL (MySQL and MariaDB), "
-        "or the direct statement protocol (Trino). "
+        "the direct statement protocol (Trino), or streaming RowBinary (ClickHouse). "
         "It returns up to N rows and sets truncated only after seeing row N+1. Other drivers "
         "raise a capability error before submission. Use distinct column aliases for bounded results. "
+        "For bounded ClickHouse reads, omit FORMAT and cast unsupported types to String. "
         "The row budget leaves scan cost and "
         "per-row memory dependent on the query and driver. Use read-only SQL and credentials. "
         "The backend enforces its native permissions, and write-capable credentials can allow changes. "
@@ -54,7 +55,7 @@ SPECS: tuple[AuthoringCapability, ...] = (
         "Unsupported query timeouts are skipped. Call result.to_pandas() to convert all "
         "returned rows to a pandas DataFrame. "
         "For Trino, quote catalog, schema, and table separately, and verify columns with SHOW COLUMNS. "
-        "Results cannot enter typed analysis. Actual submitted SQL is recorded in .marivo/logs/ independently of telemetry.",
+        "Results cannot enter typed analysis. SQL passed to the driver is recorded in .marivo/logs/ independently of telemetry.",
         output="RawSqlResult",
         inputs=(
             *_inputs(

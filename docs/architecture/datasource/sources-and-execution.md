@@ -427,8 +427,8 @@ timeout_seconds: int = 600, include_types: bool = True, max_rows: int | None = N
 project_root: Path | None = None) -> RawSqlResult` remains Marivo's managed
 terminal SQL escape hatch for questions outside its governed Analysis capability.
 `md.raw_sql` is the sole public raw SQL terminal entry.
-It submits SQL text verbatim with a required nonempty reason, positive
-requested native timeout (600 seconds by default); unsupported query timeouts are skipped.
+Marivo passes the original SQL text to the driver with a required nonempty reason
+and a positive native timeout request (600 seconds by default). Unsupported query timeouts are skipped.
 Connection acquisition retains separate native 30-second settings. Explicit
 `timeout_seconds` values override the query default; Trino receives this value
 as its `query_max_run_time` session property. The input is not parsed to classify
@@ -466,7 +466,23 @@ diagnostic identify that outcome even when the driver had received some rows.
 | PostgreSQL with psycopg | Libpq single-row mode. PostgreSQL receives the original query text through the extended protocol. |
 | MySQL and MariaDB with PyMySQL | Unbuffered `SSCursor`. The dedicated connection closes without draining unread rows. |
 | Trino | Incremental decoding of rows in direct statement protocol pages. The reader stops decoding rows after the probe and does not request another page. It cancels unfinished queries through their continuation URI. |
-| DuckDB and ClickHouse | `DatasourceSourceCapabilityError` before connecting for `max_rows`. The current drivers use buffered results or transport pages without an exact pull budget. |
+| ClickHouse with ClickHouse Connect | Streams `RowBinaryWithNamesAndTypes` over HTTP. The header preserves empty result schemas. The reader stops decoding after the probe and closes the response without draining it. |
+| DuckDB | `DatasourceSourceCapabilityError` before connecting for `max_rows`. |
+
+For bounded ClickHouse reads, omit the SQL `FORMAT` clause and let ClickHouse
+Connect 0.8.17 or later select the result format through the HTTP headers.
+Marivo passes the SQL text to ClickHouse Connect, which removes trailing
+statement terminators before submitting it.
+The reader supports numeric values, dates, timestamps, strings, enums, UUIDs,
+IP addresses and arrays, tuples and maps of supported values. It returns
+timestamps as UTC instants and retains the native column type names.
+`FixedString(N)` retains all N bytes, including trailing zeros. Sub-microsecond
+timestamps must fit the pandas nanosecond range. Cast unsupported values or
+provider-specific types to `String` in the original SQL.
+Before ClickHouse 25.11, the client requests server-side buffering with
+`wait_end_of_query=1` to surface errors before decoding binary rows. Newer
+servers can report errors inside the stream. The reader checks for tagged
+errors in the chunks it consumes and does not drain the remaining response.
 
 The row budget constrains client result consumption. Source scan rows and
 bytes, server execution buffers, transport bytes and memory used per retained

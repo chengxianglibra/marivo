@@ -120,13 +120,16 @@ md.raw_sql(
 
 Use read-only SQL and credentials with `md.raw_sql()`. The backend applies its native connection settings and permissions.
 The default reads the complete result. Pass `max_rows=N` with a positive integer
-on PostgreSQL (psycopg), MySQL or MariaDB (PyMySQL), or Trino (direct statement
-protocol) to retain at most N rows. The
+on PostgreSQL (psycopg), MySQL or MariaDB (PyMySQL), Trino (direct statement
+protocol), or ClickHouse (streaming RowBinary) to retain at most N rows. The
 driver reads one extra row when available. `result.truncated` is true only if
 that row was observed, so a result with exactly N rows may be complete. Both paths
-submit the original SQL. DuckDB and ClickHouse reject a requested budget
-before connecting. Use distinct column aliases for bounded results. Source scan
-cost and memory depend on the query and row sizes.
+pass the original SQL to the driver. DuckDB rejects a requested budget before connecting.
+Use distinct column aliases for bounded results. For bounded ClickHouse reads,
+omit `FORMAT` and cast unsupported types to `String`. The reader preserves all
+`FixedString` bytes and returns timestamps in UTC. Before ClickHouse 25.11,
+the client requests server-side buffering of the result.
+Source scan cost and memory depend on the query and row sizes.
 
 In Trino, use `catalog.schema.table` when there is no default schema. Quote each
 identifier separately when needed, as in `"catalog"."schema"."table$partitions"`.

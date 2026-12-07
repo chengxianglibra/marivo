@@ -193,11 +193,13 @@ Results
 
 ``md.raw_sql(...)`` returns a terminal ``RawSqlResult`` containing the full
 query result by default. With a positive ``max_rows=N``, PostgreSQL (psycopg),
-MySQL or MariaDB (PyMySQL), and Trino (direct statement protocol) consume at
-most N+1 rows. The result retains at most N, and ``truncated`` is true only
-when row N+1 was observed. Other drivers
-reject a requested bound before submission. Both paths submit the original SQL.
-Bounded results require distinct output column labels.
+MySQL or MariaDB (PyMySQL), Trino (direct statement protocol), and ClickHouse
+(streaming RowBinary) consume at most N+1 rows. The result retains at most N,
+and ``truncated`` is true only when row N+1 was observed. DuckDB rejects a
+requested bound before submission. Both paths pass the original SQL to the driver.
+Bounded results require distinct output column labels. For bounded ClickHouse
+reads, omit ``FORMAT`` and cast unsupported types to ``String``. The reader
+preserves all ``FixedString`` bytes and returns timestamps in UTC.
 ``returned_row_count`` equals ``shape[0]`` and ``len(rows)``. For a truncated
 result, the total query row count is unknown. A result-row budget leaves source
 scan cost and memory per row dependent on the query. Ordered ``columns`` and

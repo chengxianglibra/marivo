@@ -70,6 +70,7 @@ SUBMIT_NAMES = frozenset(
         "query",
         "command",
         "query_rows_stream",
+        "raw_stream",
         "send_query_params",
     }
 )
@@ -432,6 +433,12 @@ def _manifest() -> Manifest:
         "datasource/engines/_trino_bounded",
         ("_Statement.run",),
         ("self.transport.send",),
+        terminal_raw_sql,
+    )
+    add(
+        "datasource/engines/_clickhouse_raw_sql",
+        ("read_bounded_raw_sql",),
+        ("client.raw_stream",),
         terminal_raw_sql,
     )
 

@@ -583,6 +583,7 @@ def native_audit(monkeypatch: pytest.MonkeyPatch, backend: str) -> Iterator[Driv
                 (client.Client, "query_column_block_stream"),
                 (client.Client, "query_rows_stream"),
                 (http.HttpClient, "raw_query"),
+                (http.HttpClient, "raw_stream"),
                 (http.HttpClient, "command"),
             ):
                 original_method = getattr(cls, name)

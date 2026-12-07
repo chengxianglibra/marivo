@@ -50,9 +50,10 @@ trino = ["ibis-framework[trino]>=12.0.0"]
 # PyMySQL 1.2.3 breaks uncached caching_sha2_password RSA authentication.
 mysql = ["PyMySQL[rsa]>=1.1.2,<1.2", "pyarrow-hotfix>=0.4", "rich>=12.4.4"]
 postgres = ["ibis-framework[postgres]>=12.0.0"]
-clickhouse = ["ibis-framework[clickhouse]>=12.0.0"]
+clickhouse = ["ibis-framework[clickhouse]>=12.0.0", "clickhouse-connect>=0.8.17"]
 all = [
     "ibis-framework[duckdb,trino,postgres,clickhouse]>=12.0.0",
+    "clickhouse-connect>=0.8.17",
     "duckdb>=1.5.3,<2",
     "PyMySQL[rsa]>=1.1.2,<1.2",
 ]
