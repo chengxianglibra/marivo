@@ -1,0 +1,20 @@
+---
+slug: docs/latest/release-notes/0.6.17
+title: Marivo 0.6.17
+description: Release notes for Marivo 0.6.17.
+---
+
+Released on December 7, 2026. Marivo 0.6.17 defers loading the Datasource, Semantic, and Ontology public facades until their APIs are needed.
+
+## Highlights
+
+- Importing these packages and their lightweight declaration modules no longer eagerly loads the datasource runtime and its data-processing dependencies. Accessing a deferred API loads the corresponding facade.
+
+## Changed
+
+- Datasource's internal cross-domain interfaces are split: declaration contracts remain in `marivo.datasource.spi`, while governed reads, engines, inspection, and stores are provided by `marivo.datasource.runtime_spi`. Internal integrations importing the moved names should update their imports.
+- The former `marivo.semantic.versions` submodule is private. Use the public `marivo.semantic.versions()` function to list semantic versions.
+
+## Fixed
+
+- Semantic declarations using `ms.rescale` resolve correctly with the deferred Semantic facade.

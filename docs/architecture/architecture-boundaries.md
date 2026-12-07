@@ -35,10 +35,11 @@ Import Linter 的 `declaration-layer-no-runtime` 契约检查这一点；
 `tests/surface/test_lazy_imports.py` 另外在子进程中证明运行时不会加载 `ibis`。
 声明层允许使用 `pydantic`。
 
-`datasource`、`semantic`、`analysis` 和 `ontology` 在首次访问公共属性时，通过各自唯一的
-`_initialize_public()` 加载门面。每个包的 `__init__` 用 `__all__` 和 `TYPE_CHECKING`
-块声明公共名字。不在 `__all__` 中的名字直接抛出 `AttributeError`，不加载门面，所以导入
-子模块的开销保持很小。公共名字不能与子模块同名。
+`datasource`、`semantic`、`analysis` 和 `ontology` 的延迟公共属性通过各自的
+`_initialize_public()` 加载门面；部分声明类型和错误模块立即可用。`datasource` 和
+`ontology` 拒绝不在 `__all__` 中的延迟属性，而 `semantic` 还保留不在 `__all__` 中的
+旧教学入口，用于提供迁移提示。`analysis` 对部分名称直接提供提示或类型，其他名称交由
+门面解析。公共函数、类型等非模块导出不能与子模块同名。
 
 ## Analysis 内部分工
 

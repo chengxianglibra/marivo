@@ -1,0 +1,20 @@
+---
+slug: zh-cn/docs/latest/release-notes/0.6.17
+title: Marivo 0.6.17
+description: Marivo 0.6.17 版本说明。
+---
+
+发布于 2026 年 12 月 7 日。Marivo 0.6.17 在需要时才加载 Datasource、Semantic 和 Ontology 的公共接口。
+
+## 亮点
+
+- 导入这些包及其轻量声明模块时，不再立即加载数据源运行时和数据处理依赖；首次访问延迟加载的接口时才加载对应门面。
+
+## 变更
+
+- Datasource 内部跨域接口拆分为声明层和运行时层：声明契约保留在 `marivo.datasource.spi`，受治理读取、引擎、检查和存储迁至 `marivo.datasource.runtime_spi`。导入已迁移名称的内部集成需要更新导入路径。
+- 原 `marivo.semantic.versions` 子模块已改为私有模块。请使用公共函数 `marivo.semantic.versions()` 查看语义版本。
+
+## 修复
+
+- 使用 `ms.rescale` 的语义声明可在 Semantic 门面延迟加载时正确解析。
