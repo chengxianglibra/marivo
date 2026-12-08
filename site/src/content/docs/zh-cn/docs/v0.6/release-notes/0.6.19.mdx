@@ -1,0 +1,18 @@
+---
+slug: zh-cn/docs/v0.6/release-notes/0.6.19
+title: Marivo 0.6.19
+description: Marivo 0.6.19 版本说明。
+---
+
+发布于 2026 年 12 月 8 日。Marivo 0.6.19 改进了观察与比较的执行效率，尤其针对 Trino 和 ClickHouse。
+
+## 亮点
+
+- 符合条件的 ClickHouse 多短窗口观察可以共享一次源数据扫描，同时保留重叠窗口中的每次贡献。
+- 符合条件的整数分组计数和极值可以在 Trino 或 ClickHouse 中完成过滤与有界 Top，保留完整键的并列顺序及必要的输入检查。
+- 同一次求值中的比较可以共享兼容的来源绑定和日历请求，减少重复的来源准备工作。
+
+## 变更
+
+- Trino 和 ClickHouse 上符合条件的 UTC 窗口观察可以按 UTC 日聚合时间戳贡献。Trino 的带时区时间戳会先转换为 UTC，再确定日期。
+- Trino Analysis 对符合条件的类型化结果使用 Arrow 读取，可保留可空整数值，避免经过浮点数中间转换。类型满足条件时，Trino 键传输和本地精确比较也会使用更高效的路径。

@@ -1,0 +1,18 @@
+---
+slug: docs/latest/release-notes/0.6.19
+title: Marivo 0.6.19
+description: Release notes for Marivo 0.6.19.
+---
+
+Released on December 8, 2026. Marivo 0.6.19 improves observation and comparison execution, especially on Trino and ClickHouse.
+
+## Highlights
+
+- Eligible ClickHouse observations with many short windows can share a single scan of source facts. Overlapping windows retain each matching contribution.
+- Eligible grouped integer counts and extrema can run their filters and bounded Top on Trino or ClickHouse. Full-key tie ordering and required input checks are preserved.
+- Comparisons can share compatible source bindings and calendar requests within one evaluation, reducing repeated source preparation.
+
+## Changed
+
+- Eligible UTC-window observations on Trino and ClickHouse can aggregate timestamp contributions by UTC day. Trino timestamps with time zones are converted to UTC before the day is determined.
+- Trino Analysis reads use Arrow for qualified typed results, preserving nullable integer values without an intermediate floating-point conversion. Trino key transport and local exact comparisons also use more efficient paths when their types allow it.
