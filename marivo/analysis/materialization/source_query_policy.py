@@ -6,10 +6,12 @@ import ibis.expr.operations as ops
 import ibis.expr.types as ir
 
 from marivo._definition.expressions import EntityCount, SourceAggregate, SourceWeightedMean
+from marivo._definition.rows import RowField
 from marivo._kernel.validation import is_instance
 from marivo.analysis.compiler.lowered_query import LoweredRead
 from marivo.analysis.compiler.query_program import ResultProgram
 from marivo.analysis.compiler.query_stages import SourceReadStage, read_reduction, require_reduction
+from marivo.analysis.materialization.ordinary_key_admission import stored_group_input
 from marivo.analysis.model.data_types import DecimalDataType, ScalarDataType
 from marivo.datasource.runtime_spi import SourceSession, physical_fields
 
@@ -55,6 +57,7 @@ def _query_carrier_issue(
     attribute_slots: frozenset[str] = frozenset(),
     *,
     exact_fields: bool = False,
+    exact_groups: bool = False,
 ) -> str | None:
     """Reject unsupported output shapes without acquiring provider metadata."""
     policy = owner.provider.query_policy
@@ -102,6 +105,7 @@ def _query_carrier_issue(
         return "remote aggregate producers retain their owning numeric finish"
     if any(
         column.dtype != ScalarDataType("string")
+        and not (exact_groups and column.dtype == ScalarDataType("int64"))
         for column in stage.columns
         if column.slot_id in stage.keys
     ):
@@ -117,10 +121,16 @@ def qualify_query_source(
     attribute_slots: frozenset[str] = frozenset(),
     *,
     exact_fields: bool = False,
+    exact_groups: bool = False,
 ) -> str | None:
     """Qualify the retained source carriers after their local shape is admitted."""
     issue = _query_carrier_issue(
-        owner, stage, identity_slots, attribute_slots, exact_fields=exact_fields
+        owner,
+        stage,
+        identity_slots,
+        attribute_slots,
+        exact_fields=exact_fields,
+        exact_groups=exact_groups,
     )
     if issue is not None:
         return issue
@@ -133,6 +143,30 @@ def qualify_query_source(
     ):
         return _aggregate_key_collation(owner, stage, read)
     return None
+
+
+def direct_frame_group(owner: SourceSession, stage: SourceReadStage, read: LoweredRead) -> bool:
+    """Admit total grouped count and extrema over direct physical integers."""
+    reduction = read_reduction(stage)
+    aggregate = read.expression.op()
+    if not (
+        owner.provider.query_policy.key_fusion == "numeric"
+        and stage.keys
+        and not (stage.predicates or read.numeric_checks or read.population_checks)
+        and reduction is not None
+        and isinstance(aggregate, ops.Aggregate)
+        and tuple(aggregate.groups) == stage.keys
+        and all(column.dtype == ScalarDataType("int64") for column in stage.columns)
+        and stored_group_input(aggregate)
+    ):
+        return False
+    node = reduction.node
+    return (
+        isinstance(node, SourceAggregate)
+        and node.reducer in ("count", "min", "max")
+        and node.nulls == "ignore"
+        and isinstance(node.operand, RowField)
+    )
 
 
 def qualify_native_field_relation(

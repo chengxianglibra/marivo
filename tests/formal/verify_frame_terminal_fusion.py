@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
+from datetime import date
+from pathlib import Path
 
 import ibis
 import ibis.expr.datatypes as dt
@@ -11,6 +13,7 @@ import ibis.expr.operations as ops
 import pytest
 import z3  # type: ignore[import-not-found, import-untyped, unused-ignore]  # Optional formal solver.
 
+import marivo.analysis as mv
 from marivo._definition.query import ReduceValues, Statistic, ValueBinary, ValuePartition, ValueSlot
 from marivo.analysis.compiler.frame_plan import frame_program
 from marivo.analysis.compiler.frame_top import native_top_order
@@ -22,7 +25,15 @@ from marivo.analysis.materialization.frame_terminal_aggregates import (
 from marivo.analysis.materialization.frame_terminal_align import _both_values, _key_equality
 from marivo.analysis.model.data_schema import DataSchema
 from marivo.analysis.model.data_types import DataColumn, ScalarDataType
+from marivo.analysis.model.optimization_policy import OptimizationPolicy
+from marivo.semantic.reader import SemanticProject
+from tests.analysis.numeric.test_remote_numeric_query import _project as _numeric_project
+from tests.datasource.source_cases import SourceData, source_case, source_params
 from tests.formal._summary_monoids import Cell, result, same, translate_finisher
+from tests.formal.reference.equivalence import ObservedFailure, assert_equivalent, run_frame
+from tests.formal.reference.model import Column, Result
+from tests.shared_fixtures import catalog_value
+from tests.support.source_trace import capture_source
 
 
 @dataclass(frozen=True)
@@ -253,3 +264,99 @@ def test_align_composite_key_validity_and_missing_side() -> None:
         ),
         logic="QF_LRA",
     )
+
+
+@pytest.fixture
+def integer_group_session(
+    semantic_project_factory: Callable[[dict[str, str]], SemanticProject],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    backend: str,
+    profile: str,
+) -> Iterator[mv.Session]:
+    facts = (
+        (1, 1, None, 5),
+        (2, 1, None, 10),
+        (3, 1, 7, 5),
+        (4, 1, 7, 8),
+        (5, 2, 7, 5),
+        (6, 2, 7, 12),
+        (7, 1, 1, None),
+        # This group wins both rankings unless selection precedes the limit.
+        (8, 1, 8, -1),
+        (9, 1, 8, 30),
+        (10, 1, 8, 40),
+    )
+    day = date(2026, 1, 1)
+    names = ("id", "tenant", "category", "amount", "big", "weight", "day")
+    data = SourceData(
+        "id BIGINT, tenant INTEGER NOT NULL, category INTEGER, amount BIGINT, "
+        "big BIGINT NOT NULL, weight BIGINT, day DATE",
+        ",".join(
+            f"({identity},{a},{b if b is not None else 'NULL'},{value if value is not None else 'NULL'},"
+            f"1,1,DATE '{day}')"
+            for identity, a, b, value in facts
+        ),
+        "id Int64, tenant Int32, category Nullable(Int32), amount Nullable(Int64), "
+        "big Int64, weight Int64, day Date",
+        [dict(zip(names, (*row, 1, 1, day), strict=True)) for row in facts],
+    )
+    monkeypatch.chdir(tmp_path)
+    with source_case(backend, profile, tmp_path, monkeypatch, data) as case:
+        _numeric_project(backend, case, monkeypatch, semantic_project_factory)
+        yield mv.session.get_or_create("native-integer-group-top", timezone="UTC")
+
+
+@pytest.mark.parametrize(
+    "backend,profile", source_params([("trino", "iceberg"), ("clickhouse", "mergetree")])
+)
+@pytest.mark.parametrize("multiple", (False, True), ids=("count", "count-and-min"))
+def test_native_grouped_top_filters_before_cutting_complete_key_ties(
+    integer_group_session: mv.Session, monkeypatch: pytest.MonkeyPatch, multiple: bool
+) -> None:
+    session = integer_group_session
+    catalog = session.catalog
+    amount = catalog_value(catalog, "sales.facts.amount", kind="measure")
+    group = catalog_value(catalog, "sales.facts.category", kind="dimension")
+    partition = catalog_value(catalog, "sales.facts.tenant", kind="dimension")
+    metrics = {"n": amount.count(), **({"m": amount.min()} if multiple else {})}
+    observed = session.observe(metrics, by=(group, partition))
+    filtered = observed.where(observed["n"] == 2)
+    top = filtered.top(2, by=filtered["m"] if multiple else filtered["n"], descending=not multiple)
+    keys = ((None, 1), (7, 1))
+    expected = Result(
+        keys,
+        {},
+        {
+            "n": Column.from_values(dict.fromkeys(keys, 2)),
+            **({"m": Column.from_values(dict.fromkeys(keys, 5))} if multiple else {}),
+        },
+    )
+    baseline = run_frame(
+        top, OptimizationPolicy().with_rule("frame_terminal_grouped", enabled=False)
+    )
+    assert_equivalent(expected, baseline)
+    trace = capture_source(monkeypatch)
+    assert run_frame(top, OptimizationPolicy()) == baseline
+    assert trace.returned_rows == [2]
+
+
+@pytest.mark.parametrize(
+    "backend,profile", source_params([("trino", "iceberg"), ("clickhouse", "mergetree")])
+)
+def test_grouped_filter_and_empty_top_keep_hidden_strict_violation(
+    integer_group_session: mv.Session,
+) -> None:
+    session = integer_group_session
+    catalog = session.catalog
+    amount = catalog_value(catalog, "sales.facts.amount", kind="measure")
+    group = catalog_value(catalog, "sales.facts.category", kind="dimension")
+    observed = session.observe({"n": amount.count(), "m": amount.min(nulls="error")}, by=(group,))
+    filtered = observed.where(observed["n"] > 0)
+    result = filtered.top(0, by=filtered["n"])
+    baseline = run_frame(result, OptimizationPolicy.disabled())
+    assert isinstance(baseline, ObservedFailure)
+    assert baseline.stage == "numeric_value"
+    assert baseline.category == "strict_null"
+    assert baseline.witnesses == ((1,),)
+    assert run_frame(result, OptimizationPolicy()) == baseline

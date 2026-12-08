@@ -18,6 +18,14 @@ from ibis.expr.operations.udf import InputType
 
 from marivo.datasource.arrow_types import native_pandas_type
 from marivo.datasource.engines.query import KeyRows, zipped_key_arrays
+from marivo.datasource.temporal_primitives import render
+
+
+def utc_timestamp_date(value: ir.TimestampValue) -> ir.DateValue:
+    # TIMESTAMP WITH TIME ZONE can retain a different zone on each row even
+    # when its Ibis type and the Trino session both advertise UTC.
+    wall = value if value.type().timezone is None else render("UTC", value)
+    return wall.date()
 
 
 def _trino_namespace(

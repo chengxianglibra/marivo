@@ -7,10 +7,11 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Generic, Literal, TypeAlias
 
 import ibis
+import ibis.expr.datatypes as dt
 import ibis.expr.operations as ops
 import ibis.expr.types as ir
 
-from marivo._definition.query import ReduceValues, SelectValues, TopValues, ValueSlot
+from marivo._definition.query import FilterValues, ReduceValues, SelectValues, TopValues, ValueSlot
 from marivo._definition.relations import ObserveQuery, ReadQuery
 from marivo._kernel.validation import has_exact_type
 from marivo.analysis.compiler.frame_top import native_frame_key_types, native_top_order
@@ -53,12 +54,15 @@ from marivo.analysis.materialization.native_query_checks import (
     _attach_relation_checks,
 )
 from marivo.analysis.materialization.native_query_relation import native_query_relation
+from marivo.analysis.materialization.native_query_values import _checked_value
 from marivo.analysis.materialization.query_plan_transport import _consumers, _logical_reads
+from marivo.analysis.materialization.source_query_policy import direct_frame_group
 from marivo.analysis.materialization.source_reads import qualify_query_sources
 from marivo.analysis.model.data_schema import DataAxis, DataSchema
 from marivo.analysis.model.data_types import DecimalDataType, ScalarDataType
 from marivo.analysis.model.execution_errors import MaterializationError
 from marivo.analysis.model.frame_contracts import CheckedStageInputT
+from marivo.analysis.model.local_laws import selection_predicate_columns
 from marivo.semantic.errors import SemanticExpressionError
 from marivo.semantic.spi import NumericCheck
 
@@ -70,6 +74,7 @@ if TYPE_CHECKING:
 
 FrameTerminalRuleId: TypeAlias = Literal[
     "frame_top_float_decimal",
+    "frame_terminal_grouped",
     "frame_terminal_fix",
     "frame_terminal_reduce",
     "frame_terminal_over",
@@ -93,6 +98,7 @@ class _Operand:
     order: tuple[str, ...]
     check_scopes: tuple[_CheckScope, ...]
     nulls_first: bool = False
+    grouped: bool = False
 
     def aligned(self) -> AlignmentInput:
         return AlignmentInput(self.native.expression, self.schema, self.order, self.nulls_first)
@@ -127,16 +133,18 @@ def _extremum_argument(value: ops.IfElse) -> ops.Value | None:
 
 
 def _physical_value_carrier(
-    value: ops.Value, owner: SourceSession, prepared: PreparedSources
+    value: ops.Value, owner: SourceSession, prepared: PreparedSources, *, grouped: bool
 ) -> bool:
     # Follow aliases back to stored fields or a qualified physical finisher.
     # A statement-dependent computed projection still needs its original read.
     if isinstance(value, ops.Field):
         definition = value.rel.values.get(value.name)
         if definition is not None:
-            return _physical_value_carrier(definition, owner, prepared)
+            return _physical_value_carrier(definition, owner, prepared, grouped=grouped)
         if isinstance(value.rel, ops.Reference):
-            return _physical_value_carrier(ops.Field(value.rel.parent, value.name), owner, prepared)
+            return _physical_value_carrier(
+                ops.Field(value.rel.parent, value.name), owner, prepared, grouped=grouped
+            )
         return any(
             owner.stored_projection.preserves_reduction_carrier(binding, value)
             for binding in prepared.bound.values()
@@ -145,17 +153,38 @@ def _physical_value_carrier(
     if isinstance(value, ops.Cast):
         source, target = value.arg.dtype, value.dtype
         if (
+            grouped
+            and isinstance(source, dt.SignedInteger)
+            and isinstance(target, dt.SignedInteger)
+            and source.nbytes <= target.nbytes
+        ):
+            return _physical_value_carrier(value.arg, owner, prepared, grouped=grouped)
+        if (
             source.is_signed_integer()
             and target.is_decimal()
             and target.precision is not None
             and target.scale is not None
             and target.precision - target.scale >= 19
         ):
-            return _physical_value_carrier(value.arg, owner, prepared)
+            return _physical_value_carrier(value.arg, owner, prepared, grouped=grouped)
     if isinstance(value, (ops.Min, ops.Max)) and value.where is None:
-        return _physical_value_carrier(value.arg, owner, prepared)
+        return _physical_value_carrier(value.arg, owner, prepared, grouped=grouped)
+    if (
+        grouped
+        and isinstance(value, ops.Count)
+        and value.where is None
+        and value.arg.dtype.is_signed_integer()
+    ):
+        return _physical_value_carrier(value.arg, owner, prepared, grouped=grouped)
+    if (
+        grouped
+        and isinstance(value, ops.NullIf)
+        and isinstance(value.null_if_expr, ops.Literal)
+        and value.null_if_expr.value is None
+    ):
+        return _physical_value_carrier(value.arg, owner, prepared, grouped=grouped)
     if isinstance(value, ops.IfElse) and (operand := _extremum_argument(value)) is not None:
-        return _physical_value_carrier(operand, owner, prepared)
+        return _physical_value_carrier(operand, owner, prepared, grouped=grouped)
     if value.dtype.is_string():
         dialect = owner.provider.dialect
         returned = dialect.returned_string
@@ -167,14 +196,19 @@ def _physical_value_carrier(
         return any(
             field.dtype.is_string()
             and any(normalized(field.to_expr()).op() == value for normalized in normalizers)
-            and _physical_value_carrier(field, owner, prepared)
+            and _physical_value_carrier(field, owner, prepared, grouped=grouped)
             for field in value.find(ops.Field)
         )
     return False
 
 
 def _exact_values(
-    expression: ir.Table, schema: DataSchema, owner: SourceSession, prepared: PreparedSources
+    expression: ir.Table,
+    schema: DataSchema,
+    owner: SourceSession,
+    prepared: PreparedSources,
+    *,
+    grouped: bool,
 ) -> bool:
     try:
         for column in schema.columns:
@@ -188,7 +222,7 @@ def _exact_values(
                 # A later SQL filter or count cannot omit a temporal transport
                 # error from the complete original input.
                 return False
-            if not _physical_value_carrier(value.op(), owner, prepared):
+            if not _physical_value_carrier(value.op(), owner, prepared, grouped=grouped):
                 return False
     except SemanticExpressionError:
         return False
@@ -227,7 +261,16 @@ def _checked_operand(
             return "producer would require completing or uploading an input"
         if not all(owner.stored_projection.proves(binding) for binding in prepared.bound.values()):
             return "producer does not have a verified stored relation for every input"
-        if not _exact_values(native.expression, schema, owner, prepared):
+        physical = tuple(lowered.plan.source_read_stage(item.stage_id) for item in native.sources)
+        grouped = (
+            isinstance(source.graph.root, ObserveQuery)
+            and lowered.plan.optimization_policy.allows("frame_terminal_grouped")
+            and all(
+                direct_frame_group(owner, stage, read)
+                for read, stage in zip(native.sources, physical, strict=True)
+            )
+        )
+        if not _exact_values(native.expression, schema, owner, prepared, grouped=grouped):
             return "producer retains a physical carrier conversion boundary"
         checks = tuple(
             NumericCheck(
@@ -242,7 +285,6 @@ def _checked_operand(
                 and native.expression[column.slot_id].type().nullable is False
             )
         )
-        physical = tuple(lowered.plan.source_read_stage(item.stage_id) for item in native.sources)
         return _Operand(
             native,
             schema,
@@ -262,6 +304,7 @@ def _checked_operand(
                     schema.key_fields,
                 ),
             ),
+            grouped=grouped,
         )
     return "producer retains a checked non-native relation boundary"
 
@@ -464,6 +507,8 @@ def _project_unary(operand: _Operand, program: FrameProgram) -> _Projection | st
     native, owner = operand.native.expression, operand.owner
     if isinstance(operation, FixFrameValues):
         return _fix(operand, operation, output)
+    if isinstance(operation, FilterValues):
+        return _where(operand, program, operation)
     if isinstance(operation, ReduceValues):
         relation = lower_reduce(native, program, owner)
         if isinstance(relation, str):
@@ -474,6 +519,45 @@ def _project_unary(operand: _Operand, program: FrameProgram) -> _Projection | st
     if isinstance(relation, str):
         return relation
     return _Projection(relation, output, operand.order, operand.nulls_first)
+
+
+def _where(operand: _Operand, program: FrameProgram, operation: FilterValues) -> _Projection | str:
+    schema = operand.schema
+    slots = selection_predicate_columns(
+        operation.predicate,
+        schema.values,
+        schema.columns,
+        program.key_groups,
+        mixed_numeric=False,
+    )
+    if (
+        not operand.grouped
+        or slots is None
+        or any(
+            column.dtype != ScalarDataType("int64")
+            for column in schema.columns
+            if column.slot_id in slots
+        )
+    ):
+        return "selection requires total comparisons over exact grouped integers"
+    expression = operand.native.expression
+    coordinates = tuple(expression[group[0]] for group in program.key_groups)
+    values = tuple(expression[column.slot_id] for column in schema.values)
+    predicate = _checked_value(
+        operation.predicate, values, coordinates, operand.owner.provider.name
+    )
+    if (
+        isinstance(predicate, str)
+        or predicate.checks
+        or not isinstance(predicate.value, ir.BooleanValue)
+    ):
+        return "selection retains a local predicate or independent checks"
+    return _Projection(
+        expression.filter(predicate.value.fill_null(False)),
+        program.output_schema,
+        operand.order,
+        operand.nulls_first,
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -509,7 +593,10 @@ class _TerminalLowerer(Generic[CheckedStageInputT]):
         rule = _terminal_rule(stage)
         if (
             rule is None
-            or rule == "frame_top_float_decimal"
+            or (
+                isinstance(stage.program, FrameProgram)
+                and isinstance(stage.program.operation, TopValues)
+            )
             or id(node) in self.protected
             or not self.compiled.lowered.plan.optimization_policy.allows(rule)
         ):
@@ -545,7 +632,9 @@ class _TerminalLowerer(Generic[CheckedStageInputT]):
     def terminal(
         self, stage: FrameCompute, node: FrameOperation, rule: FrameTerminalRuleId
     ) -> tuple[CompiledFramePlan[CheckedStageInputT], PreparedSources, str] | str:
-        if rule == "frame_top_float_decimal":
+        if isinstance(stage.program, FrameProgram) and isinstance(
+            stage.program.operation, TopValues
+        ):
             return self._terminal_top(stage, node, rule)
         operand = self.operation(stage, node)
         if isinstance(operand, str):
@@ -565,6 +654,8 @@ class _TerminalLowerer(Generic[CheckedStageInputT]):
         operand = self._input(stage, 0, node.inputs[0], stage.program.input_schema)
         if isinstance(operand, str):
             return operand
+        if rule == "frame_terminal_grouped" and not operand.grouped:
+            return "integer rank requires a qualified grouped source input"
         anchor = self.stages[stage.inputs[0]]
         projection = _top(operand, operation, operand.schema.values[operation.score.index].slot_id)
         if isinstance(projection, str):
@@ -579,6 +670,8 @@ def _terminal_rule(stage: FrameCompute) -> FrameTerminalRuleId | None:
     if not isinstance(stage.program, FrameProgram):
         return None
     operation = stage.program.operation
+    if isinstance(operation, FilterValues):
+        return "frame_terminal_grouped"
     if isinstance(operation, FixFrameValues):
         return "frame_terminal_fix"
     if isinstance(operation, ReduceValues):
@@ -591,6 +684,8 @@ def _terminal_rule(stage: FrameCompute) -> FrameTerminalRuleId | None:
         dtype = stage.program.input_schema.values[operation.score.index].dtype
         if dtype == ScalarDataType("float64") or isinstance(dtype, DecimalDataType):
             return "frame_top_float_decimal"
+        if dtype == ScalarDataType("int64"):
+            return "frame_terminal_grouped"
     return None
 
 

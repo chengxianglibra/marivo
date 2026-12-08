@@ -305,6 +305,19 @@ class _ClickHouseCompiler(_GroupingSetsCompiler, ClickHouseCompiler):
     def visit_CalendarData(self, op: CalendarData, **kwargs: object) -> sge.Expr:
         return compile_calendar_data(op, "clickhouse")
 
+    @override
+    def visit_JoinLink(
+        self, op: ops.JoinLink, *, how: str, table: sge.Expr, predicates: Sequence[sge.Expr]
+    ) -> sge.Join:
+        result = super().visit_JoinLink(op, how=how, table=table, predicates=predicates)
+        assert isinstance(result, sge.Join)
+        directory = op.table.parent
+        if how == "inner" and isinstance(directory, CalendarData) and directory.preserve_matches:
+            # One bucket can contribute to several frozen report endpoints.
+            result.set("side", "INNER")
+            result.set("kind", "ALL")
+        return result
+
     def visit_IntervalMultiply(
         self, op: ops.IntervalMultiply, *, left: sge.Expr, right: sge.Expr
     ) -> sge.Expr:

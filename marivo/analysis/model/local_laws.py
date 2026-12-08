@@ -167,11 +167,11 @@ def _literal_carrier(value: object) -> _Carrier | None:
     return None
 
 
-def _comparable(left: _Carrier, right: _Carrier) -> bool:
+def _comparable(left: _Carrier, right: _Carrier, *, mixed_numeric: bool) -> bool:
     return (
         left == right
         or "null" in (left[0], right[0])
-        or {left[0], right[0]} in ({"int64", "decimal"}, {"int64", "float64"})
+        or (mixed_numeric and {left[0], right[0]} in ({"int64", "decimal"}, {"int64", "float64"}))
     )
 
 
@@ -182,6 +182,7 @@ def selection_predicate_columns(
     key_groups: tuple[tuple[str, ...], ...],
     *,
     presence: tuple[tuple[tuple[str, ...], DataColumn], ...] = (),
+    mixed_numeric: bool = True,
 ) -> frozenset[str] | None:
     """Return only consumed slots for a proven total, row-local predicate."""
     by_slot = {column.slot_id: column for column in columns}
@@ -221,7 +222,7 @@ def selection_predicate_columns(
         if expression.operation in ("and", "or"):
             compatible = left[0] == right[0] == _BOOLEAN
         elif expression.operation in ("eq", "ne", "lt", "le", "gt", "ge"):
-            compatible = _comparable(left[0], right[0])
+            compatible = _comparable(left[0], right[0], mixed_numeric=mixed_numeric)
         else:
             compatible = False
         return (_BOOLEAN, left[1] | right[1]) if compatible else None

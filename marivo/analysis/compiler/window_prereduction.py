@@ -15,7 +15,7 @@ from ibis.expr.builders import WindowBuilder
 from marivo._definition.observations import WindowGroup
 from marivo._definition.windows import AllHistory, Since, ToDate, TrailingDuration, TrailingPeriods
 from marivo._kernel.timezones import normalize_timezone
-from marivo.datasource.runtime_spi import calendar_data
+from marivo.datasource.runtime_spi import QueryDialectProfile, calendar_data
 from marivo.semantic.spi import NumericValue, force_cast, native_mean, numeric_binary
 
 _ORDINAL = "__window_ordinal"
@@ -239,38 +239,42 @@ def _daily_states(
     keys: tuple[str, ...],
     grid: DailyWindowGrid,
     spec: WindowReduction,
-    *,
-    range_ordinals: bool,
+    dialect: QueryDialectProfile,
 ) -> ir.Table:
     clock_value = table[clock]
     assert isinstance(clock_value, ir.DateValue)
+    dtype = clock_value.type()
     admitted = table.filter(
-        clock_value < ibis.literal(grid.end),
-        *(() if grid.start is None else (clock_value >= ibis.literal(grid.start),)),
+        clock_value < dialect.date_literal(grid.end, dtype),
+        *(() if grid.start is None else (clock_value >= dialect.date_literal(grid.start, dtype),)),
         *(
-            (clock_value < ibis.literal(lo)) | (clock_value >= ibis.literal(hi))
+            (clock_value < dialect.date_literal(lo, dtype))
+            | (clock_value >= dialect.date_literal(hi, dtype))
             for lo, hi in grid.unused
         ),
     )
-    if range_ordinals:
+    if dialect.stored_date_can_be_incomplete:
         indexed = _range_day_ordinals(admitted, clock, grid)
     else:
-        indexed = _date_difference_ordinals(admitted, clock, grid)
+        indexed = _date_difference_ordinals(admitted, clock, grid, dialect)
     return indexed.group_by(*keys, _ORDINAL).aggregate(**_bucket_metrics(indexed, spec))
 
 
-def _date_difference_ordinals(table: ir.Table, clock: str, grid: DailyWindowGrid) -> ir.Table:
+def _date_difference_ordinals(
+    table: ir.Table, clock: str, grid: DailyWindowGrid, dialect: QueryDialectProfile
+) -> ir.Table:
     day = table[clock]
     assert isinstance(day, ir.DateValue)
-    first = ibis.literal(grid.first)
+    first = dialect.date_literal(grid.first, day.type())
+    assert isinstance(first, ir.DateValue)
     offset: ir.IntegerValue
     if grid.prefix:
         prefix = day < first
         bounded = prefix.ifelse(first, day)
         assert isinstance(bounded, ir.DateValue)
-        offset = prefix.ifelse(0, bounded.delta(first, unit="day") + 1)
+        offset = prefix.ifelse(0, dialect.date_day_difference(bounded, first) + 1)
     else:
-        offset = day.delta(first, unit="day")
+        offset = dialect.date_day_difference(day, first)
     return table.mutate(**{_ORDINAL: offset.cast("int64")})
 
 
@@ -320,6 +324,43 @@ def _merge_window_values(
     return numerator if spec.sum_type is None else force_cast(numerator, spec.sum_type)
 
 
+def _sparse_daily_windows(
+    states: ir.Table,
+    keys: tuple[str, ...],
+    calendar_key: str,
+    grid: DailyWindowGrid,
+    spec: WindowReduction,
+) -> ir.Table:
+    """Expand each existing bucket only to the endpoints it contributes to."""
+    rows: list[tuple[int, datetime]] = []
+    for report, last, first in grid.periods:
+        assert first is not None
+        rows.extend(
+            (day, report) for day in range((first - grid.first).days, (last - grid.first).days + 1)
+        )
+    directory = calendar_data(
+        ibis.schema({_ORDINAL: "!int64", calendar_key: dt.Timestamp(timezone="UTC", scale=6)}),
+        tuple(rows),
+        preserve_matches=True,
+    )
+    cells = states.inner_join(directory, states[_ORDINAL] == directory[_ORDINAL]).select(
+        *tuple(states[name] for name in states.columns), directory[calendar_key]
+    )
+    rows_sum = cells[_ROWS].sum().cast("int64")
+    if spec.field is None:
+        return cells.group_by(*keys, calendar_key).aggregate(**{spec.value_slot: rows_sum})
+
+    valid = cells[_VALID].sum().cast("int64")
+    metrics: dict[str, ir.Value] = {spec.value_slot: valid}
+    if spec.reducer in ("min", "max"):
+        cell = _nullable_cell(cells[_VALUE], cells[_VALID] > 0)
+        extremum = cell.min() if spec.reducer == "min" else cell.max()
+        metrics[spec.value_slot] = extremum
+    if spec.check_slot is not None:
+        metrics[spec.check_slot] = rows_sum != valid
+    return cells.group_by(*keys, calendar_key).aggregate(**metrics)
+
+
 def lower_daily_window(
     source: ir.Table,
     clock: str,
@@ -328,10 +369,13 @@ def lower_daily_window(
     grid: DailyWindowGrid,
     spec: WindowReduction,
     *,
-    range_ordinals: bool = False,
+    dialect: QueryDialectProfile,
+    sparse: bool = False,
 ) -> ir.Table:
     """Aggregate each civil day once and merge only the original report intervals."""
-    states = _daily_states(source, clock, keys, grid, spec, range_ordinals=range_ordinals)
+    states = _daily_states(source, clock, keys, grid, spec, dialect)
+    if sparse:
+        return _sparse_daily_windows(states, keys, calendar_key, grid, spec)
     days = _complete_days(states, keys, grid)
     window = ibis.rows_window(
         preceding=grid.preceding,

@@ -176,6 +176,12 @@ aggregate scores are eligible. Datasource supplies the exact carrier and
 ordering checks. Oversized limits and projections whose transport cannot be
 proved retain normal source completion.
 
+On Trino and ClickHouse, qualified pending observations over ordinary signed
+integer groups can filter a direct count or extremum and bound Top in one
+source statement. The filter uses exact integer comparisons and keeps the
+complete key order for ties. Inputs with strict reduction checks retain their
+original completion and diagnostics.
+
 Demanded full-input numeric, nonnullable and other retained integrity checks
 precede cropping, including Top(0). A complete candidate key can discharge the
 duplicate-key check. Otherwise the input must complete that check before

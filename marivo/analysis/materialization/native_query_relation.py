@@ -65,6 +65,7 @@ from marivo.analysis.materialization.native_query_inputs import (
     terminal_attribute_inputs as _terminal_attribute_inputs,
 )
 from marivo.analysis.materialization.source_query_policy import (
+    direct_frame_group,
     qualified_query_provider,
     qualify_native_field_relation,
     qualify_query_source,
@@ -383,6 +384,12 @@ class _NativeRelationLowerer:
     integer_identities: dict[str, set[str]]
     frame_endpoint: bool
 
+    @property
+    def _frame_groups(self) -> bool:
+        return self.frame_endpoint and self.lowered.plan.optimization_policy.allows(
+            "frame_terminal_grouped"
+        )
+
     def lower(self, identifier: str, parent: str | None) -> NativeQueryRelation | str:
         stage = self.by_id[identifier]
         if (
@@ -562,7 +569,13 @@ class _NativeRelationLowerer:
         owner = self.owner
         if owner.provider.query_policy.key_fusion != "local":
             for member in read_members(stage):
-                issue = qualify_query_source(owner, member, read, frozenset())
+                issue = qualify_query_source(
+                    owner,
+                    member,
+                    read,
+                    frozenset(),
+                    exact_groups=self._frame_groups and direct_frame_group(owner, member, read),
+                )
                 if issue is not None:
                     return issue
         if not owner.provider.query_policy.needs_remote_carrier_qualification:
@@ -581,6 +594,7 @@ class _NativeRelationLowerer:
             frozenset(identities),
             fields,
             exact_fields=self.frame_endpoint and field_input,
+            exact_groups=self._frame_groups and direct_frame_group(owner, stage, read),
         )
 
     def _local(self, stage: LocalCompute) -> NativeQueryRelation | str:
@@ -682,6 +696,14 @@ class _NativeRelationLowerer:
                 if owner.provider.query_policy.uses_identity_alignment_domain
                 else "outer",
                 exact_string=owner.exact_returned_string,
+                exact_grouped=self._frame_groups
+                and bool(sources)
+                and all(
+                    direct_frame_group(
+                        owner, self.lowered.plan.source_read_stage(read.stage_id), read
+                    )
+                    for read in sources
+                ),
             )
             if isinstance(native_formula, str):
                 return native_formula

@@ -113,6 +113,7 @@ def lower_native_formula(
     provider: str,
     alignment: Literal["outer", "domain"] = "outer",
     exact_string: ExactReturnedString | None = None,
+    exact_grouped: bool = False,
 ) -> tuple[ir.Table, tuple[tuple[str, NumericCheck], ...]] | str:
     """Compose qualified completed reductions with the owning numeric lowerer.
 
@@ -158,10 +159,16 @@ def lower_native_formula(
         _, slots = grouped_tables.setdefault(table.op(), (table, []))
         if binding.column.slot_id not in slots:
             slots.append(binding.column.slot_id)
+    # Existing rows of one complete shared aggregate have no absent member.
+    zeros = (
+        ()
+        if exact_grouped and len(grouped_tables) == 1
+        else tuple(binding.column.slot_id for binding in program.values if binding.zero_when_absent)
+    )
     combined = align_native_inputs(
         tuple(table.select(*keys, *names) for table, names in grouped_tables.values()),
         keys,
-        tuple(binding.column.slot_id for binding in program.values if binding.zero_when_absent),
+        zeros,
         provider=provider,
         alignment=alignment,
         exact_string=exact_string,

@@ -25,10 +25,13 @@ class CalendarData(PhysicalTableOperation):
 
     schema: sch.Schema
     payload: str
+    preserve_matches: bool = False
 
     if TYPE_CHECKING:
 
-        def __init__(self, name: str, schema: sch.Schema, payload: str) -> None: ...
+        def __init__(
+            self, name: str, schema: sch.Schema, payload: str, preserve_matches: bool = False
+        ) -> None: ...
 
 
 class CalendarRange(PhysicalTableOperation):
@@ -75,7 +78,9 @@ def compile_calendar_range(node: CalendarRange, provider: str) -> sge.Expr:
     return sg.parse_one(sql, read=provider)
 
 
-def calendar_data(schema: sch.Schema, rows: tuple[tuple[object, ...], ...]) -> ir.Table:
+def calendar_data(
+    schema: sch.Schema, rows: tuple[tuple[object, ...], ...], *, preserve_matches: bool = False
+) -> ir.Table:
     """Capture typed date/instant directory rows as one compact payload."""
 
     def encode(value: object) -> str | int | float | bool | None:
@@ -97,8 +102,11 @@ def calendar_data(schema: sch.Schema, rows: tuple[tuple[object, ...], ...]) -> i
         [dict(zip(schema.names, (encode(value) for value in row), strict=True)) for row in rows],
         separators=(",", ":"),
     )
-    name = "_marivo_calendar_" + sha256((str(schema) + payload).encode()).hexdigest()[:24]
-    return CalendarData(name=name, schema=schema, payload=payload).to_expr()
+    identity = str(schema) + payload + (":all_matches" if preserve_matches else "")
+    name = "_marivo_calendar_" + sha256(identity.encode()).hexdigest()[:24]
+    return CalendarData(
+        name=name, schema=schema, payload=payload, preserve_matches=preserve_matches
+    ).to_expr()
 
 
 def calendar_arrow(node: CalendarData) -> pa.Table:

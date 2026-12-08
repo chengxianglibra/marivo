@@ -30,7 +30,7 @@ from marivo.analysis.model.optimization_policy import OptimizationPolicy
 from marivo.datasource.spi import TableSourceIR
 from marivo.semantic.reader import SemanticProject
 from tests.analysis.numeric.test_remote_numeric_query import CASES, _datasource_model
-from tests.datasource.environment import mysql_analysis
+from tests.datasource.environment import clickhouse_analysis, mysql_analysis
 from tests.datasource.source_cases import SourceData, source_case, source_params
 from tests.formal.reference.evaluator import reduce_bag
 from tests.formal.reference.model import Bag, Occurrence, Reducer
@@ -61,9 +61,10 @@ _DISABLED = OptimizationPolicy.default().with_rule("l6_window_prereduction", ena
 @dataclass(frozen=True)
 class _WindowDataset:
     zone: str
-    facts: tuple[tuple[int, date, int | None, int | None], ...]
+    facts: tuple[tuple[int, date | datetime, int | None, int | None], ...]
     weights: tuple[int | None, ...]
     incomplete_day: str | None = None
+    timestamp: bool = False
 
 
 _APIA = _WindowDataset(
@@ -81,9 +82,33 @@ _WEIGHT_ERROR = _WindowDataset(
 )
 
 
-def _literal(value: object, provider: str) -> str:
+def _timestamp_month(year: int) -> _WindowDataset:
+    january_31 = datetime(year, 1, 31, tzinfo=timezone.utc)
+    february_1 = january_31 + timedelta(days=1)
+    return _WindowDataset(
+        "UTC",
+        (
+            (1, january_31 - timedelta(days=2), 7, 6),
+            (2, january_31 - timedelta(microseconds=1), 7, 3),
+            (3, january_31, 7, 1),
+            (4, february_1, 7, 5),
+            (5, february_1 + timedelta(days=1), None, None),
+            (6, february_1 + timedelta(days=4), 7, 20),
+        ),
+        (1,) * 6,
+        timestamp=True,
+    )
+
+
+def _literal(value: object, provider: str, *, zoned: bool) -> str:
     if value is None:
         return "NULL"
+    if isinstance(value, datetime):
+        wall = value.replace(tzinfo=None).isoformat(sep=" ")
+        if zoned:
+            # The memory connector retains the row zone across UTC midnight.
+            return f"at_timezone(TIMESTAMP '{wall} UTC', 'America/Los_Angeles')"
+        return f"TIMESTAMP '{wall}'" if provider == "trino" else f"toDateTime64('{wall}', 6, 'UTC')"
     if isinstance(value, date):
         return f"DATE '{value.isoformat()}'" if provider == "trino" else f"'{value.isoformat()}'"
     return str(value)
@@ -105,18 +130,30 @@ def window_session(
     zone = dataset.zone
     names = ("id", "day", "bucket", "value", "weight")
     rows = [(*row, weight) for row, weight in zip(dataset.facts, dataset.weights, strict=True)]
+    zoned = dataset.timestamp and provider == "trino" and profile == "non-iceberg"
     values = ",".join(
-        "(" + ",".join(_literal(cell, provider) for cell in row) + ")" for row in rows
+        "(" + ",".join(_literal(cell, provider, zoned=zoned) for cell in row) + ")" for row in rows
     )
+    day_type = "TIMESTAMP(6)" if dataset.timestamp else "DATE"
+    if zoned:
+        day_type += " WITH TIME ZONE"
+    clickhouse_clock = "DateTime64(6, 'UTC')" if dataset.timestamp else "Date"
+    timestamp_insert = dataset.timestamp and provider == "clickhouse"
     data = SourceData(
-        "id INTEGER NOT NULL, day DATE NOT NULL, bucket INTEGER, value SMALLINT, weight SMALLINT",
+        f"id INTEGER NOT NULL, day {day_type} NOT NULL, "
+        "bucket INTEGER, value SMALLINT, weight SMALLINT",
         values,
-        "id Int32, day Date, bucket Nullable(Int32), value Nullable(Int16), weight Nullable(Int16)",
-        [dict(zip(names, row, strict=True)) for row in rows],
+        f"id Int32, day {clickhouse_clock}, "
+        "bucket Nullable(Int32), value Nullable(Int16), weight Nullable(Int16)",
+        [] if timestamp_insert else [dict(zip(names, row, strict=True)) for row in rows],
     )
     monkeypatch.chdir(tmp_path)
     with source_case(provider, profile, tmp_path, monkeypatch, data) as case:
         assert isinstance(case.source, TableSourceIR)
+        if timestamp_insert:
+            # Server literals preserve pre-epoch fractional seconds exactly.
+            with clickhouse_analysis.connection(admin=True) as clickhouse:
+                clickhouse.command(f"INSERT INTO qualification.{case.source.table} VALUES {values}")
         if dataset.incomplete_day is not None:
             assert provider == "mysql"
             with mysql_analysis.connection(admin=True) as db, db.cursor() as cursor:
@@ -145,11 +182,11 @@ weight = ms.measure_column(name='weight', entity=orders, column='weight', additi
 
 
 def _reference(
-    window: _Window, reducer: _Reducer, grouped: bool
+    window: _Window, reducer: _Reducer, grouped: bool, *, endpoints: int = 8
 ) -> dict[tuple[date, int | None], object]:
     keys: tuple[int | None, ...] = (7, 9, None) if grouped else (None,)
     output: dict[tuple[date, int | None], object] = {}
-    for offset in range(8):
+    for offset in range(endpoints):
         endpoint = _REPORT + timedelta(days=offset)
         start = {
             "trailing": endpoint - timedelta(days=2),
@@ -230,6 +267,94 @@ def test_live_native_windows_preserve_sparse_keys_and_exact_payloads(
         key = None if not grouped or pd.isna(row[1]) else int(row[1])
         actual[pd.Timestamp(row[0]).date(), key] = None if pd.isna(row[-1]) else row[-1]
     assert actual == _reference(window, reducer, grouped)
+
+
+@pytest.mark.parametrize("provider, profile", source_params([("clickhouse", "mergetree")]))
+@pytest.mark.parametrize("reducer", ("row_count", "count", "min", "max"))
+def test_clickhouse_short_windows_scan_one_fact_relation(
+    window_session: mv.Session, monkeypatch: pytest.MonkeyPatch, reducer: _Reducer
+) -> None:
+    session = window_session
+    amount = catalog_value(session.catalog, "sales.orders.value", kind="measure")
+    day = catalog_value(session.catalog, "sales.orders.day", kind="time_dimension")
+    entity = catalog_value(session.catalog, "sales.orders", kind="entity")
+    key = catalog_value(session.catalog, "sales.orders.bucket", kind="dimension")
+    report = session.time_scope(start="2026-01-01", end="2026-01-31").by(mv.grain("day"))
+    metric = {
+        "row_count": entity.count(time=day),
+        "count": amount.count(time=day),
+        "min": amount.min(time=day),
+        "max": amount.max(time=day),
+    }[reducer]
+    query = session.observe(
+        {"value": metric.window(mv.trailing_periods(count=3))}, by=(report, key)
+    )
+    trace = capture_source(monkeypatch)
+    dense_policy = OptimizationPolicy.default().with_rule("l6_sparse_window", enabled=False)
+    dense = compute_with_policy(query, dense_policy).to_pandas()
+    dense_sql = trace.native_sql[-1]
+    trace.native_sql.clear()
+    sparse = query.compute().to_pandas()
+    pd.testing.assert_frame_equal(sparse, dense, check_exact=True)
+    cells = {
+        (pd.Timestamp(report_day).date(), None if pd.isna(bucket) else int(bucket)): (
+            None if pd.isna(value) else value
+        )
+        for report_day, bucket, value in sparse.itertuples(index=False, name=None)
+    }
+    assert cells == _reference("trailing", reducer, True, endpoints=30)
+    assert len(trace.native_sql) == 2
+    with clickhouse_analysis.connection() as reader:
+        dense_plan = reader.query("EXPLAIN " + dense_sql).result_rows
+        sparse_plan = reader.query("EXPLAIN " + trace.native_sql[-1]).result_rows
+    assert sum("ReadFromMergeTree" in row[0] for row in dense_plan) == 2
+    assert sum("ReadFromMergeTree" in row[0] for row in sparse_plan) == 1
+    if reducer == "count":
+        with clickhouse_analysis.connection(admin=True) as admin:
+            any_rows = admin.query(
+                trace.native_sql[-1], settings={"join_default_strictness": "ANY"}
+            ).result_rows
+        assert {(point.date(), bucket): value for point, bucket, value in any_rows} == cells
+
+
+@pytest.mark.parametrize(
+    "provider, profile",
+    source_params([("clickhouse", "mergetree"), ("trino", "iceberg"), ("trino", "non-iceberg")]),
+)
+@pytest.mark.parametrize(
+    "window_session, year",
+    ((_timestamp_month(1960), 1960), (_timestamp_month(2200), 2200)),
+    ids=("historical", "future"),
+    indirect=("window_session",),
+)
+def test_utc_timestamp_month_windows_keep_exact_midnight_endpoints(
+    window_session: mv.Session, monkeypatch: pytest.MonkeyPatch, year: int
+) -> None:
+    session = window_session
+    value = catalog_value(session.catalog, "sales.orders.value", kind="measure")
+    clock = catalog_value(session.catalog, "sales.orders.day", kind="time_dimension")
+    key = catalog_value(session.catalog, "sales.orders.bucket", kind="dimension")
+    scope = session.time_scope(start=f"{year}-01-30", end=f"{year}-02-05")
+    metric = value.count(time=clock).window(mv.to_date(grain=mv.grain("month")))
+    query = session.observe({"n": metric}, by=(scope.by(mv.grain("day")), key))
+    trace = capture_source(monkeypatch)
+    sequential = compute_with_policy(query, _DISABLED).to_pandas()
+    assert len(trace.native_sql) == 7
+    trace.native_sql.clear()
+    actual = query.compute().to_pandas()
+    pd.testing.assert_frame_equal(actual, sequential, check_exact=True)
+    assert len(trace.native_sql) == 2
+    cells = {
+        (pd.Timestamp(point).date(), None if pd.isna(bucket) else int(bucket)): n
+        for point, bucket, n in actual.itertuples(index=False, name=None)
+    }
+    expected: dict[tuple[date, int | None], int] = {
+        (date(year, 1, 30), 7): 2,
+        (date(year, 1, 31), 7): 3,
+    }
+    expected.update(((date(year, 2, day), 7), 1) for day in (1, 2, 3, 4))
+    expected.update(((date(year, 2, day), None), 0) for day in (2, 3, 4))
+    assert cells == expected
 
 
 @pytest.mark.parametrize("provider, profile", source_params(CASES))

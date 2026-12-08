@@ -42,6 +42,10 @@ def _date_literal(day: date, dtype: dt.DataType) -> ir.Value:
     return ibis.literal(day, type=dtype)
 
 
+def _date_day_difference(day: ir.DateValue, origin: ir.DateValue) -> ir.IntegerValue:
+    return day.delta(origin, unit="day")
+
+
 def _finite_clock_signature(value: datetime) -> bool:
     raise NotImplementedError("native timestamp finiteness")
 
@@ -162,7 +166,11 @@ class QueryDialectProfile:
     original_string_column: ReadStringColumn | None = None
     date_bounds: tuple[date, date] = (date.min, date.max)
     date_literal: Callable[[date, dt.DataType], ir.Value] = _date_literal
+    date_day_difference: Callable[[ir.DateValue, ir.DateValue], ir.IntegerValue] = (
+        _date_day_difference
+    )
     utc_day: Callable[[ir.DateValue, str], ir.TimestampValue] = _utc_day
+    utc_timestamp_date: Callable[[ir.TimestampValue], ir.DateValue] | None = None
     row_number: Callable[[], tuple[ir.IntegerValue, int]] = _row_number
     join_value: Callable[[ir.Value], ir.Value] | None = None
     lower_query_numeric: Callable[[ir.Table], ir.Table] = _identity_table
@@ -183,6 +191,7 @@ class QueryDialectProfile:
         "none"
     )
     supports_sql_window_frames: bool = False
+    supports_sparse_window_grouping: bool = False
     stored_date_can_be_incomplete: bool = False
     # SUM on nullable inputs returns NULL with no valid value in the frame.
     window_frame_nulls_safe: bool = False

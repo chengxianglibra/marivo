@@ -52,6 +52,7 @@ from marivo.datasource.engines.trino_query import (
     issued_read_eligible,
     read_issued_query,
     string_bytes,
+    utc_timestamp_date,
 )
 from marivo.datasource.engines.trino_schema import TrinoSchemaFacts, table_schema
 from marivo.datasource.errors import (
@@ -701,6 +702,7 @@ PROFILE = EngineProfile(
         aggregates=TRINO_AGGREGATES,
         string_bytes=string_bytes,
         original_strings=OriginalStringPolicy(),
+        utc_timestamp_date=utc_timestamp_date,
         native_subday_grains=frozenset({"second", "minute", "hour"}),
         preview_requires_terminal_scope=True,
         supports_per_row_attribute_time=True,

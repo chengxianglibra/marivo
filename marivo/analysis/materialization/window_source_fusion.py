@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from datetime import timedelta
+from datetime import datetime, time, timedelta, timezone
 
 import ibis
 import ibis.expr.datatypes as dt
@@ -34,18 +34,22 @@ from marivo.analysis.materialization.prepared_sources import PreparedSources
 from marivo.analysis.materialization.query_parameters import parameter_data
 from marivo.analysis.materialization.query_plan_transport import _consumers
 from marivo.analysis.methods.carriers.stages import StageOutput
-from marivo.analysis.model.time_authority import CivilDateSourceTime
-from marivo.datasource.runtime_spi import calendar_data
+from marivo.analysis.model.time_authority import (
+    CivilDateSourceTime,
+    InstantSourceTime,
+    WallClockSourceTime,
+)
+from marivo.datasource.runtime_spi import QueryDialectProfile, calendar_data
 from marivo.semantic.spi import CompiledSemanticState, lower_row, normalize_target_entity
 
 
 @dataclass(frozen=True, slots=True)
 class _WindowSource:
     table: ir.Table
-    clock: str
+    clock: ir.DateValue
     groups: tuple[tuple[str, str], ...]
     spec: WindowReduction
-    range_ordinals: bool
+    dialect: QueryDialectProfile
 
 
 def _direct_field(value: ir.Value, table: ir.Table) -> ops.Field | None:
@@ -217,15 +221,65 @@ def _clock_column(
         for schema in prepared.schemas
         if schema.source_id == root and schema.occurrence == contribution.occurrence
     )
-    if not any(
-        isinstance(authority, CivilDateSourceTime) and authority.timezone == timezone
+    authorities = tuple(
+        authority
         for schema in schemas
         for authority in schema.time_authorities
-    ):
-        return None
+        if authority.axis == clock.field.ref.path
+    )
     name = column.source_column
     assert name is not None
-    return name if table[name].type().is_date() else None
+    dtype = table[name].type()
+    if dtype.is_date():
+        return (
+            name
+            if any(
+                isinstance(item, CivilDateSourceTime) and item.timezone == timezone
+                for item in authorities
+            )
+            else None
+        )
+    if timezone != "UTC" or not isinstance(dtype, dt.Timestamp):
+        return None
+    if dtype.scale is not None and dtype.scale > 6:
+        return None
+    return (
+        name
+        if any(
+            (isinstance(item, InstantSourceTime) and dtype.timezone == "UTC")
+            or (
+                isinstance(item, WallClockSourceTime)
+                and item.timezone == "UTC"
+                and dtype.timezone is None
+            )
+            for item in authorities
+        )
+        else None
+    )
+
+
+def _window_clock(
+    table: ir.Table, column: str, grid: DailyWindowGrid, dialect: QueryDialectProfile
+) -> tuple[ir.Table, ir.DateValue] | None:
+    clock = table[column]
+    if isinstance(clock, ir.DateValue):
+        return table, clock
+    if not isinstance(clock, ir.TimestampValue) or dialect.utc_timestamp_date is None:
+        return None
+    start = grid.start
+    earliest, latest = dialect.date_bounds
+    if start is None or not earliest <= start <= grid.end <= latest:
+        return None
+    # UTC timestamp membership matches the full civil days in this grid.
+    # Apply the half-open cutoffs to the physical clock before bucketing.
+    dtype = clock.type()
+    zone = timezone.utc if dtype.timezone is not None else None
+    begin = ibis.literal(datetime.combine(start, time.min, zone), type=dtype)
+    end = ibis.literal(datetime.combine(grid.end, time.min, zone), type=dtype)
+    admitted = table.filter(clock >= begin, clock < end)
+    field = admitted[column]
+    assert isinstance(field, ir.TimestampValue)
+    return admitted, dialect.utc_timestamp_date(field)
 
 
 def _raw_date_cutoffs(group: WindowGroup, timezone: str, provider: str) -> bool:
@@ -246,6 +300,9 @@ def _window_source(
     calendar_key: str,
     timezone: str,
     group: WindowGroup,
+    grid: DailyWindowGrid,
+    *,
+    captured: bool,
 ) -> _WindowSource | None:
     root = first.source_id
     owner = prepared.sources.get(root, prepared.source)
@@ -263,8 +320,10 @@ def _window_source(
         or contribution.common_condition is not None
     ):
         return None
-    range_ordinals = owner.provider.dialect.stored_date_can_be_incomplete
-    if range_ordinals and not _raw_date_cutoffs(group, timezone, owner.provider.name):
+    dialect = owner.provider.dialect
+    if dialect.stored_date_can_be_incomplete and not _raw_date_cutoffs(
+        group, timezone, owner.provider.name
+    ):
         return None
     entity = normalize_target_entity(state.registry, root)
     if entity.version is not None:
@@ -293,6 +352,10 @@ def _window_source(
     spec = _reduction_spec(first, template, table, original, entity.primary_key, group_names)
     if spec is None or not owner.stored_projection.proves(bound):
         return None
+    if table[clock].type().is_timestamp() and (
+        captured or spec.reducer not in ("entity_count", "count", "min", "max")
+    ):
+        return None
     payload = () if spec.field is None else (spec.field,)
     operands = (*payload, *((spec.weight,) if spec.weight is not None else ()))
     table_operation = table.op()
@@ -303,7 +366,11 @@ def _window_source(
         for name in operands
     ):
         return None
-    return _WindowSource(table, clock, tuple(groups), spec, range_ordinals)
+    bucketed = _window_clock(table, clock, grid, dialect)
+    if bucketed is None:
+        return None
+    relation, date_column = bucketed
+    return _WindowSource(relation, date_column, tuple(groups), spec, dialect)
 
 
 def _explicit_members(lowered: LoweredQuery, group: WindowGroup) -> tuple[SourceReadStage, ...]:
@@ -370,6 +437,25 @@ def _captured_input(source: ir.Table, authority: ir.Table, keys: tuple[str, ...]
     )
 
 
+def _use_sparse_window(
+    program: FormulaProgram,
+    members: tuple[SourceReadStage, ...],
+    source: _WindowSource,
+    grid: DailyWindowGrid,
+) -> bool:
+    # Bound the expansion to the short grouped workloads qualified in Runtime.
+    return (
+        source.dialect.supports_sparse_window_grouping
+        and bool(source.groups)
+        and program.output_population is None
+        and len(members) == len(program.values)
+        and 30 <= len(grid.periods) <= 90
+        and grid.preceding is not None
+        and 0 <= grid.preceding < 7
+        and source.spec.reducer in ("entity_count", "count", "min", "max")
+    )
+
+
 def _replace_group(
     lowered: LoweredQuery,
     endpoint: LocalCompute,
@@ -384,7 +470,7 @@ def _replace_group(
     identifiers = tuple(member.stage_id for member in members)
     dropped = frozenset(identifiers[1:])
     columns = {key: source.table[name] for key, name in source.groups}
-    columns[_CLOCK] = source.table[source.clock]
+    columns[_CLOCK] = source.clock
     spec = source.spec
     if spec.field is not None:
         columns["__source_value"] = source.table[spec.field]
@@ -398,6 +484,11 @@ def _replace_group(
         # A scalar has every resolved endpoint. Its grid already covers their
         # exact interval union, including any unused gaps between reset periods.
         relation = _captured_input(relation, authority, ordinary)
+    sparse = (
+        authority is None
+        and lowered.plan.optimization_policy.allows("l6_sparse_window")
+        and _use_sparse_window(program, members, source, grid)
+    )
     expression = lower_daily_window(
         relation,
         _CLOCK,
@@ -405,7 +496,8 @@ def _replace_group(
         program.calendar_key,
         grid,
         spec,
-        range_ordinals=source.range_ordinals,
+        dialect=source.dialect,
+        sparse=sparse,
     ).select(*(column.slot_id for column in first.columns))
     if authority is not None:
         expression = expression.semi_join(
@@ -434,6 +526,18 @@ def _replace_group(
         for item in lowered.plan.stages
         if item.stage_id not in dropped
     )
+    sparse_decisions = (
+        (
+            RuleDecision(
+                "l6_sparse_window",
+                "adopted",
+                identifiers,
+                "Daily buckets expand to every contributing endpoint in one fact scan.",
+            ),
+        )
+        if sparse
+        else ()
+    )
     plan = replace(
         lowered.plan,
         stages=stages,
@@ -445,8 +549,9 @@ def _replace_group(
                 "l6_window_prereduction",
                 "adopted",
                 identifiers,
-                "Exact civil DATE buckets combine on a dense native row frame before sparse publication.",
+                "Exact daily states share one native window relation for the original endpoints.",
             ),
+            *sparse_decisions,
         ),
     )
     read = lowered.read(first.stage_id)
@@ -521,6 +626,8 @@ def fuse_window_groups(
             program.calendar_key,
             group.report_calendar.timezone,
             group,
+            grid,
+            captured=authority is not None,
         )
         if source is not None:
             lowered = _replace_group(lowered, endpoint, program, members, source, grid, authority)

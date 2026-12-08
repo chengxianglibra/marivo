@@ -59,6 +59,15 @@ _clickhouse_date32 = ibis.udf.scalar.builtin(
 )
 
 
+def _timestamp_date32_signature(value: datetime) -> date:
+    raise NotImplementedError("native ClickHouse UTC date projection")
+
+
+_timestamp_date32: Callable[[ir.TimestampValue], ir.DateValue] = ibis.udf.scalar.builtin(
+    _timestamp_date32_signature, name="toDate32", signature=((_UTC_CLOCK,), dt.date)
+)
+
+
 def _row_number_signature() -> int:
     raise NotImplementedError("native one-based row number")
 
@@ -83,6 +92,13 @@ def date_literal(day: date, dtype: dt.DataType) -> ir.Value:
     if date(1970, 1, 1) <= day <= date(2149, 6, 6):
         return ibis.literal(day, type=dtype)
     return _clickhouse_date32(day.isoformat())
+
+
+def date_day_difference(day: ir.DateValue, origin: ir.DateValue) -> ir.IntegerValue:
+    # Date and Date32 both store epoch days. Older servers reject Date32 in dateDiff.
+    difference = day.cast("int32") - origin.cast("int32")
+    assert isinstance(difference, ir.IntegerValue)
+    return difference
 
 
 def utc_day(day: ir.DateValue, zone: str) -> ir.TimestampValue:
@@ -210,7 +226,9 @@ def query_dialect_profile() -> QueryDialectProfile:
         # Ibis exposes both Date and Date32 as date; Date32 covers their union.
         date_bounds=(date(1900, 1, 1), date(2299, 12, 31)),
         date_literal=date_literal,
+        date_day_difference=date_day_difference,
         utc_day=utc_day,
+        utc_timestamp_date=_timestamp_date32,
         row_number=row_number,
         join_value=nullable_join_value,
         lower_query_numeric=lower_query_numeric,
@@ -226,6 +244,7 @@ def query_dialect_profile() -> QueryDialectProfile:
         frame_int64_sum_wraps=True,
         conditional_aggregate_style="clickhouse_if",
         supports_sql_window_frames=True,
+        supports_sparse_window_grouping=True,
         window_frame_nulls_safe=True,
         supports_grouping_sets=True,
         grouping_sets_decimal_accumulator_precision=38,
